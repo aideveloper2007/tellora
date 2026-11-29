@@ -1,0 +1,313 @@
+<% content_for :title, "Your store, copied | #{platform_name}" %>
+<% host = URI.parse(@status['url'].to_s).host.to_s rescue '' %>
+<% content_for :head do %>
+<style>
+  .copy-page { padding: clamp(2rem, 5vw, 3.5rem) 0 clamp(3rem, 6vw, 4.5rem); }
+  .copy-page h1 { font-size: clamp(1.8rem, 3.5vw, 2.5rem); font-weight: 800; }
+  .copy-page .lede { margin-top: .6rem; color: var(--muted); font-size: 1.05rem; }
+  .copy-steps { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1.25rem; padding: 0; list-style: none; font-size: .8rem; font-weight: 600; }
+  .copy-steps li { padding: .35rem .75rem; border-radius: 999px; background: var(--mist); color: var(--muted); }
+  .copy-steps li[aria-current] { background: var(--ink); color: #fff; }
+
+  .progress { margin-top: 2rem; max-width: 34rem; display: grid; gap: .8rem; padding: 0; list-style: none; }
+  .progress li { display: flex; gap: .8rem; align-items: center; color: var(--muted); }
+  .progress li::before { content: ''; flex: none; width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--line); }
+  .progress li.active { color: var(--ink); font-weight: 600; }
+  .progress li.active::before { border-color: var(--ink); border-top-color: transparent; animation: spin .8s linear infinite; }
+  .progress li.done { color: var(--ink); }
+  .progress li.done::before { background: var(--ink); border-color: var(--ink); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .wait-note { margin-top: 1.25rem; color: var(--muted); font-size: .92rem; }
+
+  .failed { margin-top: 2rem; max-width: 36rem; }
+  .failed .flash { margin-bottom: 1rem; }
+
+  .found { margin-top: 1.5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .8rem; }
+  .found div { background: var(--mist); border-radius: 14px; padding: .9rem 1rem; }
+  .found strong { display: block; font-family: var(--font-display); font-size: 1.5rem; }
+  .found span { color: var(--muted); font-size: .88rem; }
+  .found small { display: block; margin-top: .3rem; color: var(--muted); font-size: .8rem; line-height: 1.4; }
+
+  .bar { margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; justify-content: space-between; }
+  .tabs { display: inline-flex; gap: .25rem; background: var(--mist); border-radius: 999px; padding: .25rem; }
+  .tabs button { font: 600 .88rem/1 var(--font-body); border: 0; background: transparent; padding: .6rem .95rem; border-radius: 999px; cursor: pointer; color: var(--muted); }
+  .tabs button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  .toggle { display: inline-flex; gap: .5rem; align-items: center; font-weight: 600; font-size: .9rem; cursor: pointer; }
+  .toggle input { width: 1.05rem; height: 1.05rem; accent-color: #d92d20; }
+  .match { font-weight: 700; }
+  .match.good { color: #067647; }
+  .match.low { color: var(--danger); }
+
+  .compare { margin-top: 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }
+  .pane { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #fff; }
+  .pane h2 { font: 600 .85rem/1 var(--font-body); letter-spacing: 0; padding: .75rem 1rem; border-bottom: 1px solid var(--line); background: var(--paper); display: flex; justify-content: space-between; }
+  .pane h2 span { color: var(--muted); font-weight: 500; }
+  .scroll { height: 70vh; overflow-y: auto; background: var(--mist); }
+  .scroll img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  .missing { padding: 2rem; color: var(--muted); text-align: center; }
+
+  .check { margin-top: 1.25rem; border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.15rem; background: #fff; }
+  .check h2 { font-size: 1.05rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .check ul { margin: .7rem 0 0; padding-left: 1.1rem; display: grid; gap: .35rem; font-size: .9rem; line-height: 1.45; }
+  .check li.self { color: var(--muted); }
+  .check li.fixed { color: #067647; }
+  .check li.ok { color: #067647; list-style: none; margin-left: -1.1rem; font-weight: 600; }
+  .check details { margin-top: .9rem; }
+  .check summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+  .check pre { margin: .6rem 0 0; max-height: 22rem; overflow: auto; background: var(--mist); border-radius: 10px; padding: .8rem; font-size: .78rem; line-height: 1.45; white-space: pre-wrap; }
+  .copy-report { font: 600 .85rem/1 var(--font-body); padding: .55rem .9rem; border-radius: 999px; border: 1.5px solid var(--ink); background: #fff; cursor: pointer; }
+
+  .actions { margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+  .actions form { margin: 0; }
+  .actions p { color: var(--muted); font-size: .9rem; flex-basis: 100%; }
+</style>
+<% end %>
+
+<section class="copy-page" aria-labelledby="copy-title">
+  <div class="wrap">
+    <ol class="copy-steps" aria-label="Steps">
+      <li>1. Your store's address</li>
+      <li aria-current="step">2. Compare the copy</li>
+      <li>3. Your account</li>
+    </ol>
+    <h1 id="copy-title">Your store <%= host %></h1>
+    <p class="lede" data-lede>We're copying your design and reading your products. This page updates by itself.</p>
+
+    <ol class="progress" data-progress>
+      <li data-step="queued">Waiting for a free copier</li>
+      <li data-step="products">Reading your products</li>
+      <li data-step="design">Copying your design and checking it against your live site, section by section (about 10 minutes)</li>
+    </ol>
+    <p class="wait-note" data-wait>You can leave this page open in a tab. Nothing is created until you accept the copy.</p>
+
+    <div class="failed" data-failed hidden>
+      <p class="flash" role="alert" data-error></p>
+      <%= form_with url: platform_import_copy_path, method: :post, data: { turbo: false } do %>
+        <input type="hidden" name="address" value="<%= @status['url'] %>">
+        <input type="hidden" name="rights" value="1">
+        <button type="submit" class="button">Try again</button>
+        <a class="button button-quiet" href="<%= platform_import_path %>">Use screenshots instead</a>
+      <% end %>
+    </div>
+
+    <div data-ready hidden>
+      <div class="found" data-found></div>
+
+      <div class="bar">
+        <div class="tabs" role="group" aria-label="Page" data-pages>
+          <button type="button" data-page="home" aria-pressed="true">Home</button>
+          <button type="button" data-page="product" aria-pressed="false">Product page</button>
+          <button type="button" data-page="collection" aria-pressed="false">Category page</button>
+        </div>
+        <div class="tabs" role="group" aria-label="Screen" data-widths>
+          <button type="button" data-width="1440" aria-pressed="true">Computer</button>
+          <button type="button" data-width="768" aria-pressed="false">Tablet</button>
+          <button type="button" data-width="390" aria-pressed="false">Phone</button>
+        </div>
+        <label class="toggle"><input type="checkbox" data-diff> Show differences in red</label>
+        <span>Match: <span class="match" data-match>–</span></span>
+      </div>
+
+      <div class="compare">
+        <div class="pane">
+          <h2>Your live store <span><%= host %></span></h2>
+          <div class="scroll" data-scroll="original"><img alt="Your live store" data-img="original"></div>
+        </div>
+        <div class="pane">
+          <h2>The copy <span><%= platform_name %></span></h2>
+          <div class="scroll" data-scroll="copy"><img alt="The copy" data-img="copy"></div>
+        </div>
+      </div>
+
+      <div class="check" aria-live="polite">
+        <h2><span>What is different on this page</span>
+          <button type="button" class="copy-report" data-copy-report>Copy the full report</button></h2>
+        <ul data-problems></ul>
+        <details>
+          <summary>Full report (every page and screen size)</summary>
+          <pre data-report-text></pre>
+        </details>
+      </div>
+
+      <div class="actions">
+        <%= form_with url: platform_import_move_use_path(params[:id]), method: :post, data: { turbo: false } do %>
+          <button type="submit" class="button">Use this design and import my products →</button>
+        <% end %>
+        <%= form_with url: platform_import_copy_path, method: :post, data: { turbo: false } do %>
+          <input type="hidden" name="address" value="<%= @status['url'] %>">
+          <input type="hidden" name="rights" value="1">
+          <button type="submit" class="button button-quiet">Copy again</button>
+        <% end %>
+        <p>Next you create your account. Your store opens on its own <%= platform_name %> address with this design and your products; connect your own domain whenever you're ready.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  var statusUrl = <%= raw platform_import_move_status_path(params[:id]).to_json %>;
+  var previewBase = <%= raw "/move/#{params[:id]}/preview/".to_json %>;
+  var order = ['queued', 'products', 'design', 'ready'];
+  var view = { page: 'home', width: '1440', diff: false };
+  var summary = null;
+
+  function $(sel) { return document.querySelector(sel); }
+  function text(tag, value) { var el = document.createElement(tag); el.textContent = value; return el; }
+
+  function showProgress(state) {
+    var at = order.indexOf(state);
+    document.querySelectorAll('[data-progress] li').forEach(function (li) {
+      var i = order.indexOf(li.dataset.step);
+      li.className = i < at ? 'done' : (i === at ? 'active' : '');
+    });
+  }
+
+  function showFound(s) {
+    var box = $('[data-found]');
+    box.innerHTML = '';
+    var products = document.createElement('div');
+    products.appendChild(text('strong', s.products || 0));
+    products.appendChild(text('span', 'products found' + (s.platform ? ' (' + s.platform + ')' : '')));
+    if (s.sample && s.sample.length) products.appendChild(text('small', s.sample.join(', ')));
+    if (s.products_error) products.appendChild(text('small', 'Products: ' + s.products_error));
+    box.appendChild(products);
+
+    var cats = document.createElement('div');
+    cats.appendChild(text('strong', (s.categories || []).length));
+    cats.appendChild(text('span', 'categories'));
+    if (s.categories && s.categories.length) cats.appendChild(text('small', s.categories.slice(0, 10).join(', ')));
+    box.appendChild(cats);
+
+    var cur = document.createElement('div');
+    cur.appendChild(text('strong', s.currency || '–'));
+    cur.appendChild(text('span', 'currency'));
+    box.appendChild(cur);
+
+    ['product', 'collection'].forEach(function (page) {
+      if (!s.pages || s.pages.indexOf(page) === -1) {
+        var b = document.querySelector('[data-page="' + page + '"]');
+        if (b) b.hidden = true;
+      }
+    });
+  }
+
+  function showPreview() {
+    var r = summary && summary.report && summary.report[view.page] && summary.report[view.page][view.width];
+    var match = $('[data-match]');
+    if (r && typeof r.match === 'number') {
+      match.textContent = r.match.toFixed(1) + '%';
+      match.className = 'match ' + (r.match >= 99 ? 'good' : 'low');
+    } else {
+      match.textContent = '–';
+      match.className = 'match';
+    }
+    showProblems(r);
+    var name = view.page + '-' + view.width + '-';
+    var original = $('[data-img="original"]');
+    var copy = $('[data-img="copy"]');
+    original.src = previewBase + name + 'original';
+    copy.src = previewBase + name + (view.diff ? 'diff' : 'copy');
+    [original, copy].forEach(function (img) {
+      img.style.width = view.width === '1440' ? '100%' : Math.min(Number(view.width), 9999) + 'px';
+    });
+  }
+
+  var KIND = { missing: 'Missing in the copy', extra: 'Extra in the copy', height: 'Different height' };
+
+  // The differences the check found for the page and screen size on show
+  function showProblems(r) {
+    var list = $('[data-problems]');
+    list.innerHTML = '';
+    function item(textValue, cls) { var li = text('li', textValue); if (cls) li.className = cls; list.appendChild(li); }
+    if (!r) { item('This page was not checked at this screen size.'); return; }
+    if (r.error) { item('Could not check: ' + r.error); return; }
+    (r.problems || []).forEach(function (p) {
+      var what = p.section + (p.text ? ' "' + p.text.slice(0, 40) + '"' : '');
+      var size = p.kind === 'height' ? ' (original ' + p.original_height + 'px, copy ' + p.copy_height + 'px)'
+               : p.kind === 'missing' ? ' (' + p.original_height + 'px tall in the original)'
+               : ' (' + p.copy_height + 'px tall, not shown in the original)';
+      item(KIND[p.kind] + ': ' + what + size + ', at ' + p.y + 'px' +
+           (p.changes_by_itself ? ' (changes by itself: slider, marquee or timer)' : ''),
+           p.changes_by_itself ? 'self' : '');
+    });
+    (r.missing_files || []).forEach(function (f) { item('File not in the copy: ' + f); });
+    (r.outside_files || []).forEach(function (f) { item('Still loaded from another site: ' + f); });
+    (r.broken_on_live || []).forEach(function (f) { item('Broken on your live site too (left as it is): ' + f, 'self'); });
+    (r.fixed || []).forEach(function (f) { item('Fixed automatically: ' + f, 'fixed'); });
+    if (!list.children.length) item(r.match >= 99.9 ? 'No differences' : 'Small pixel differences only (fonts or image smoothing)', 'ok');
+  }
+
+  $('[data-copy-report]').addEventListener('click', function () {
+    var value = $('[data-report-text]').textContent;
+    var button = $('[data-copy-report]');
+    function done() { button.textContent = 'Copied'; setTimeout(function () { button.textContent = 'Copy the full report'; }, 2000); }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(value).then(done);
+    } else {
+      var area = document.createElement('textarea');
+      area.value = value; document.body.appendChild(area); area.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      area.remove();
+    }
+  });
+
+  function pick(group, key, value) {
+    document.querySelectorAll('[data-' + group + '] button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset[key] === value));
+    });
+  }
+
+  document.querySelectorAll('[data-pages] button').forEach(function (b) {
+    b.addEventListener('click', function () { view.page = b.dataset.page; pick('pages', 'page', view.page); showPreview(); });
+  });
+  document.querySelectorAll('[data-widths] button').forEach(function (b) {
+    b.addEventListener('click', function () { view.width = b.dataset.width; pick('widths', 'width', view.width); showPreview(); });
+  });
+  $('[data-diff]').addEventListener('change', function (e) { view.diff = e.target.checked; showPreview(); });
+
+  // Both sides scroll together
+  var panes = document.querySelectorAll('[data-scroll]');
+  var syncing = false;
+  panes.forEach(function (pane) {
+    pane.addEventListener('scroll', function () {
+      if (syncing) return;
+      syncing = true;
+      var ratio = pane.scrollTop / Math.max(1, pane.scrollHeight - pane.clientHeight);
+      panes.forEach(function (other) {
+        if (other !== pane) other.scrollTop = ratio * (other.scrollHeight - other.clientHeight);
+      });
+      requestAnimationFrame(function () { syncing = false; });
+    });
+  });
+
+  function poll() {
+    fetch(statusUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data.state === 'ready') {
+          summary = data.summary || {};
+          $('[data-progress]').hidden = true;
+          $('[data-wait]').hidden = true;
+          $('[data-lede]').textContent = 'Compare your live store (left) with the copy (right). Both scroll together.';
+          $('[data-ready]').hidden = false;
+          showFound(summary);
+          $('[data-report-text]').textContent = summary.report_text || '';
+          showPreview();
+        } else if (data.state === 'failed') {
+          $('[data-progress]').hidden = true;
+          $('[data-wait]').hidden = true;
+          $('[data-lede]').textContent = 'The copy did not finish.';
+          $('[data-error]').textContent = data.error || 'We could not copy that store.';
+          $('[data-failed]').hidden = false;
+        } else {
+          showProgress(data.state || 'queued');
+          setTimeout(poll, 4000);
+        }
+      })
+      .catch(function () { setTimeout(poll, 8000); });
+  }
+  poll();
+})();
+</script>

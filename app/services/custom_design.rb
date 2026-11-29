@@ -6,6 +6,8 @@ require 'nokogiri'
 # and scripts, used exactly as they are for the store's home page.
 #
 #   CustomDesign.install!(store, theme, uploaded_file)  # ZIP or .html; raises CustomDesign::Invalid
+#   CustomDesign.install_folder!(store, theme, folder, index: 'index.html')
+#                                                       # a design copied from a live store (SiteMove)
 #   CustomDesign.for(theme)                             # the installed design, or nil
 #   CustomDesign.render(design, products)               # home page HTML with real products
 #   CustomDesign.remove!(theme)                         # back to Tellora designs
@@ -42,24 +44,29 @@ class CustomDesign
       raise Invalid, 'The file is larger than 60 MB' if upload.size > MAX_UPLOAD
 
       package = read_package(upload)
-      tenant = Apartment::Tenant.current
-      version = "#{Time.current.strftime('%Y%m%d%H%M%S')}-#{SecureRandom.hex(4)}"
-      dir = ROOT.join(tenant, version)
+      version = new_version
+      dir = ROOT.join(Apartment::Tenant.current, version)
 
       files = write_files(dir, package['files'])
       index = package['index'].to_s
       raise Invalid, 'The home page was not found in the upload' unless files.include?(index)
 
       page_map = package['map'].is_a?(Hash) ? package['map'] : {}
-      html, details = prepare(File.read(dir.join(index), encoding: 'UTF-8').scrub(''), index, version, page_map)
-      File.write(dir.join(HOME_FILE), html)
+      finish_install(store, theme, version, index, page_map, keep_links: false)
+    end
 
-      save_preferences(theme, 'version' => version, 'index' => index,
-                              'sale_label' => details[:sale_label].to_s, 'products' => details[:products])
-      MirrorDesign.remove!(store, theme)
-      remove_old_versions(tenant, keep: version)
-      store.touch
-      details
+    # A design copied from the owner's live store ("Move my store"). Its links (/products/...,
+    # /collections/..., /cart) already are store addresses, so they are kept as they are.
+    def install_folder!(store, theme, folder, index: 'index.html')
+      source = Pathname(folder.to_s)
+      raise Invalid, 'The home page of the copied design was not found' unless source.join(index).file?
+
+      version = new_version
+      dir = ROOT.join(Apartment::Tenant.current, version)
+      FileUtils.mkdir_p(dir)
+      FileUtils.cp_r("#{source}/.", dir)
+      FileUtils.rm_f(dir.join(HOME_FILE))
+      finish_install(store, theme, version, index.to_s, {}, keep_links: true)
     end
 
     def for(theme)
@@ -113,6 +120,25 @@ class CustomDesign
 
     private
 
+    def new_version
+      "#{Time.current.strftime('%Y%m%d%H%M%S')}-#{SecureRandom.hex(4)}"
+    end
+
+    def finish_install(store, theme, version, index, page_map, keep_links:)
+      tenant = Apartment::Tenant.current
+      dir = ROOT.join(tenant, version)
+      html, details = prepare(File.read(dir.join(index), encoding: 'UTF-8').scrub(''), index, version, page_map,
+                              keep_links: keep_links)
+      File.write(dir.join(HOME_FILE), html)
+
+      save_preferences(theme, 'version' => version, 'index' => index,
+                              'sale_label' => details[:sale_label].to_s, 'products' => details[:products])
+      MirrorDesign.remove!(store, theme)
+      remove_old_versions(tenant, keep: version)
+      store.touch
+      details
+    end
+
     # Sends the upload to the GenAI Theme API (with its real file name, so .html vs .zip is known)
     def read_package(upload)
       name = File.basename(upload.original_filename.to_s).gsub(/[^\w.\-]/, '_').presence || 'site.zip'
@@ -164,14 +190,14 @@ class CustomDesign
 
     # ---- preparing the page ------------------------------------------------------
 
-    def prepare(html, index, version, page_map)
+    def prepare(html, index, version, page_map, keep_links: false)
       doc = Nokogiri::HTML5(html)
       base = File.dirname(index)
       base = '' if base == '.'
 
       doc.css('base').each(&:remove)
       remove_foreign_scripts(doc)
-      rewrite_urls(doc, base, version)
+      rewrite_urls(doc, base, version, keep_links: keep_links)
       link_home(doc, index, version)
       link_shop(doc, page_map)
       details = template_products(doc, page_map)
@@ -193,11 +219,13 @@ class CustomDesign
       end
     end
 
-    def rewrite_urls(doc, base, version)
+    # keep_links: page links (<a>, <area>) stay as they are; only file links change
+    def rewrite_urls(doc, base, version, keep_links: false)
       doc.css('*').each do |node|
         URL_ATTRIBUTES.each do |attr|
           next unless node[attr]
           next if attr == 'href' && !%w[a link area].include?(node.name)
+          next if keep_links && attr == 'href' && %w[a area].include?(node.name)
 
           node[attr] = file_url(node[attr], base, version)
         end

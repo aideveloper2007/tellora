@@ -13,6 +13,9 @@ class StoreBuild < ApplicationRecord
   # Extra step for "Move my store" builds, right after the store is created
   IMPORT_STEP = ['import', 'Reading your current store'].freeze
   SCREENSHOT_STEP = ['import', 'Rebuilding your design from your screenshots (about 10 minutes)'].freeze
+  # "Move my store" by web address: the design was copied before signing up (SiteMove)
+  SITE_MOVE_STEP = ['import', 'Installing the copy of your design'].freeze
+  SITE_MOVE_PRODUCTS_STEP = ['products', 'Importing your products and photos'].freeze
 
   STATUSES = %w[queued running done failed].freeze
   CURRENCIES = %w[USD EUR GBP INR AUD CAD SGD AED JPY BRL MXN ZAR NGN KES IDR].freeze
@@ -76,7 +79,17 @@ class StoreBuild < ApplicationRecord
 
   # True when the owner is moving an existing store to Tellora
   def import?
-    screenshot_import? || source_url.present?
+    screenshot_import? || site_move? || source_url.present?
+  end
+
+  # Moving by web address: design copied and products read by SiteMove (id kept in brand)
+  def site_move?
+    site_move_id.present?
+  end
+
+  def site_move_id
+    id = brand.is_a?(Hash) ? brand['site_move'].to_s : ''
+    id.match?(SiteMove::ID_FORMAT) ? id : nil
   end
 
   # Moving by uploaded screenshots: the design is rebuilt from them (MirrorDesign)
@@ -94,6 +107,7 @@ class StoreBuild < ApplicationRecord
 
   def steps
     return STEPS unless import?
+    return [STEPS.first, SITE_MOVE_STEP, *STEPS[1..2], SITE_MOVE_PRODUCTS_STEP] if site_move?
 
     [STEPS.first, screenshot_import? ? SCREENSHOT_STEP : IMPORT_STEP, *STEPS.drop(1)]
   end

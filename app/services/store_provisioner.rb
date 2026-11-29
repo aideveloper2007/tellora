@@ -3,11 +3,13 @@
 # Builds a complete store for a StoreBuild, step by step:
 #
 #   store    -> store record (public schema), its own tenant schema, Spree seed data, admin user
-#   import   -> only for "Move my store": rebuild the design from the owner's screenshots
-#               (ScreenshotImport), or read their brand from their store address (SiteImport)
+#   import   -> only for "Move my store": the design copied from their live store (SiteMove),
+#               rebuilt from the owner's screenshots (ScreenshotImport), or their brand read
+#               from their store address (SiteImport)
 #   theme    -> AI theme generated from the owner's description (GenAI Theme API)
 #   apply    -> theme saved in the store, images attached, set as the active theme
-#   products -> AI starter products (SampleProductsGenerator)
+#   products -> AI starter products (SampleProductsGenerator), or the moved store's own
+#               products (ProductImporter)
 #
 # Every step is safe to run again, so "Try again" continues from the step that failed.
 class StoreProvisioner
@@ -108,10 +110,25 @@ class StoreProvisioner
   # ---- step 1b: read the existing store ("Move my store") -----------------------
 
   def import_site
+    return import_site_move if @build.site_move?
+
     data = @build.screenshot_import? ? ScreenshotImport.read(@build) : SiteImport.read(@build)
     description = data['description'].to_s.squish.truncate(480).presence || @build.prompt
     data = data.merge('mode' => 'mirror') if @build.screenshot_import?
     @build.update!(brand: data, prompt: description)
+    @build.complete_step!('import')
+  end
+
+  # The copy was made before signing up: check it is still there, and describe the store for
+  # the AI theme (used by cart, checkout and account pages)
+  def import_site_move
+    manifest = SiteMove.manifest(@build.site_move_id)
+    SiteMove.site_folder(@build.site_move_id)
+    site = manifest['site'].is_a?(Hash) ? manifest['site'] : {}
+    description = [site['title'], site['description']].map { |t| t.to_s.squish }.reject(&:blank?).join('. ')
+    description = description.truncate(480).presence || @build.prompt
+    @build.update!(brand: @build.brand.merge('mode' => 'site_move', 'site' => site.slice('title', 'description')),
+                   prompt: description)
     @build.complete_step!('import')
   end
 
@@ -155,12 +172,16 @@ class StoreProvisioner
       store = Spree::Store.find(@build.store_id)
       # Only skip when a finished design is already live (a failed earlier try can leave an unused theme behind)
       unless store.themes.where(type: 'Spree::Themes::GenAi', default: true).exists?
-        imported = @build.import? && !@build.screenshot_import? ? @build.brand : nil
+        imported = @build.import? && !@build.screenshot_import? && !@build.site_move? ? @build.brand : nil
         ThemeApplier.new(store: store, store_name: @build.store_name, prompt: @build.prompt, imported: imported)
                     .apply!(status['theme_data'])
       end
 
-      if @build.screenshot_import?
+      if @build.site_move?
+        manifest = SiteMove.manifest(@build.site_move_id)
+        CustomDesign.install_folder!(store, store.themes.find_by(default: true), SiteMove.site_folder(@build.site_move_id),
+                                     index: manifest['index'].presence || 'index.html')
+      elsif @build.screenshot_import?
         design = ScreenshotImport.design(@build) or raise 'The rebuilt design was not found. Please try again'
         MirrorDesign.install!(store, store.themes.find_by(default: true), design)
       elsif @build.import? && @build.brand.is_a?(Hash)
@@ -177,7 +198,11 @@ class StoreProvisioner
     store_type = @build.prompt.to_s.squish.truncate(STORE_TYPE_MAX, separator: ' ')
     Apartment::Tenant.switch(@build.tenant_code) do
       store = Spree::Store.find(@build.store_id)
-      SampleProductsGenerator.new(store: store, store_type: store_type).call
+      if @build.site_move?
+        ProductImporter.new(store: store, data: SiteMove.products(@build.site_move_id)).call
+      else
+        SampleProductsGenerator.new(store: store, store_type: store_type).call
+      end
     end
     @build.complete_step!('products')
   end
@@ -200,6 +225,7 @@ class StoreProvisioner
       case error
       when ActiveRecord::RecordInvalid then error.record.errors.full_messages.to_sentence
       when Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNREFUSED then 'The design service did not respond'
+      when SiteMove::Failed, CustomDesign::Invalid then error.message
       else error.message.to_s.truncate(200)
       end
     "#{step} did not finish: #{detail}"

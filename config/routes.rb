@@ -13,9 +13,27 @@ Rails.application.routes.draw do
     post '/builds/:token/retry',  to: 'platform/store_builds#try_again',  as: :platform_store_build_retry
     get  '/builds/:token/open',   to: 'platform/store_builds#open',       as: :platform_store_build_open
 
-    # "Move my store": existing store address -> account -> store built from their brand
+    # "Move my store": by web address (design copied, products read, preview) or by screenshots
     get  '/move',                 to: 'platform/imports#new',             as: :platform_import
     post '/move',                 to: 'platform/imports#create'
+    post '/move/copy',            to: 'platform/imports#copy',            as: :platform_import_copy
+    constraints(id: /\h{24}/) do
+      get  '/move/:id',               to: 'platform/imports#show',        as: :platform_import_move
+      get  '/move/:id/status',        to: 'platform/imports#move_status', as: :platform_import_move_status
+      get  '/move/:id/preview/:name', to: 'platform/imports#preview',     as: :platform_import_move_preview,
+                                      constraints: { name: /(home|product|collection)-(1440|768|390)-(original|copy|diff)/ }
+      post '/move/:id/use',           to: 'platform/imports#use',         as: :platform_import_move_use
+    end
+  end
+
+  # Old addresses of a moved store (Shopify / WooCommerce), on store addresses only
+  constraints(->(request) { !TenantResolver.platform_host?(TenantResolver.normalize(request.host)) }) do
+    get '/collections',                                 to: redirect('/products')
+    get '/collections/all',                             to: redirect('/products')
+    get '/collections/:collection/products/:handle',    to: redirect('/products/%{handle}')
+    get '/collections/:handle',                         to: 'platform/legacy_links#category'
+    get '/product/:handle',                             to: redirect('/products/%{handle}')
+    get '/product-category/*path',                      to: 'platform/legacy_links#category', format: false
   end
 
   # On each STORE's own address (never the platform domain):

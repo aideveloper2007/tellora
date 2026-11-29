@@ -9,6 +9,7 @@ module Platform
     # GET /start
     def new
       @build = StoreBuild.new(currency: 'USD')
+      prefill_from_site_move
     end
 
     # POST /builds
@@ -16,9 +17,14 @@ module Platform
       @build = StoreBuild.new(build_params.merge(prompt: session[:store_prompt], ip: request.remote_ip))
       @build.store_url = store_url_for(@build.subdomain.to_s.downcase.strip)
 
-      # "Move my store": rebuild the design from the screenshots they uploaded
+      # "Move my store": the copy of their live store, or the screenshots they uploaded
       if (import = Platform::ImportsController.pending(session))
-        @build.import_dir = import['dir']
+        if import['move']
+          @build.brand = { 'site_move' => import['move'] }
+          @build.source_url = SiteMove.status(import['move'])&.dig('url')
+        else
+          @build.import_dir = import['dir']
+        end
       end
 
       if @build.save
@@ -66,6 +72,16 @@ module Platform
     end
 
     private
+
+    # Store name and currency taken from the store being moved (the owner can change them)
+    def prefill_from_site_move
+      import = Platform::ImportsController.pending(session)
+      summary = import && import['move'] ? SiteMove.status(import['move'])&.dig('summary') : nil
+      return unless summary.is_a?(Hash)
+
+      @build.store_name = summary['title'].to_s.truncate(60) if summary['title'].present?
+      @build.currency = summary['currency'] if StoreBuild::CURRENCIES.include?(summary['currency'])
+    end
 
     def build_params
       params.require(:store_build).permit(:store_name, :subdomain, :email, :password, :currency)

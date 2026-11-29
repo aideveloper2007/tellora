@@ -1,7 +1,7 @@
 <% content_for :title, "Move your store to #{platform_name}" %>
 <% content_for :head do %>
 <style>
-  .move { padding: clamp(2.5rem, 6vw, 4.5rem) 0 clamp(3rem, 7vw, 5rem); }
+  .move { padding: clamp(2.5rem, 6vw, 4.5rem) 0 clamp(3rem, 7vw, 5rem); --accent: var(--ember, #e4572e); }
   .move .wrap { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
   @media (max-width: 900px) { .move .wrap { grid-template-columns: 1fr; } }
   .move-steps { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1.5rem; padding: 0; list-style: none; font-size: .8rem; font-weight: 600; }
@@ -11,27 +11,34 @@
   .move-lede { margin-top: .9rem; color: var(--muted); font-size: 1.1rem; line-height: 1.55; }
   .brings { margin: 1.75rem 0 0; padding: 0; list-style: none; display: grid; gap: .7rem; }
   .brings li { display: flex; gap: .7rem; align-items: flex-start; line-height: 1.45; }
-  .brings li::before { content: ''; flex: none; margin-top: .45rem; width: .5rem; height: .5rem; border-radius: 50%; background: var(--ember); }
+  .brings li::before { content: ''; flex: none; margin-top: .45rem; width: .5rem; height: .5rem; border-radius: 50%; background: var(--accent); }
   .howto { margin-top: 1.75rem; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 1.1rem 1.25rem; }
   .howto h2 { font-size: 1.05rem; font-weight: 700; }
   .howto ol { margin: .6rem 0 0; padding-left: 1.2rem; display: grid; gap: .4rem; color: var(--muted); font-size: .92rem; line-height: 1.5; }
   .howto kbd { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; background: var(--mist); border-radius: 5px; padding: .05rem .35rem; color: var(--ink); }
 
   .form-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-l); padding: clamp(1.25rem, 3vw, 2rem); box-shadow: 0 30px 60px -35px rgba(0,0,0,.25); }
+  .form-card + .form-card { margin-top: 1.25rem; }
   .form-card h2 { font-size: 1.35rem; font-weight: 700; }
   .form-card p.small { margin-top: .4rem; color: var(--muted); font-size: .92rem; }
+  .address { margin-top: 1.25rem; display: grid; gap: .45rem; }
+  .address label { font-weight: 600; font-size: .95rem; }
+  .address input { font: inherit; padding: .9rem 1rem; border: 1.5px solid var(--line); border-radius: 12px; width: 100%; }
+  .address input:focus { border-color: var(--ink); outline: none; }
   .drop { margin-top: 1.25rem; position: relative; display: grid; place-items: center; text-align: center; min-height: 11rem; border: 2px dashed var(--line); border-radius: 16px; background: var(--paper); padding: 1rem; cursor: pointer; transition: border-color .2s, background .2s; overflow: hidden; }
-  .drop:hover, .drop.over { border-color: var(--ember); background: #fff7f3; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #fff7f3; }
   .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .drop strong { display: block; font-size: 1rem; }
   .drop span { display: block; margin-top: .3rem; color: var(--muted); font-size: .85rem; }
   .drop img { max-height: 14rem; max-width: 100%; border-radius: 8px; box-shadow: 0 10px 30px -15px rgba(0,0,0,.4); }
-  .drop.filled { border-style: solid; border-color: var(--ember); }
+  .drop.filled { border-style: solid; border-color: var(--accent); }
   .drop .file-name { margin-top: .6rem; font-size: .8rem; color: var(--ink); font-weight: 600; word-break: break-all; }
   .optional { font-weight: 500; color: var(--muted); font-size: .85rem; }
   .rights { margin: 1.25rem 0; display: flex; gap: .65rem; align-items: flex-start; font-size: .92rem; line-height: 1.45; }
-  .rights input { margin-top: .2rem; width: 1.1rem; height: 1.1rem; accent-color: var(--ember); flex: none; }
+  .rights input { margin-top: .2rem; width: 1.1rem; height: 1.1rem; accent-color: var(--accent); flex: none; }
   .form-card .button { width: 100%; }
+  details.form-card summary { cursor: pointer; font-family: var(--font-display); font-size: 1.1rem; font-weight: 700; }
+  details.form-card summary span { display: block; margin-top: .2rem; font-family: var(--font-body); font-weight: 400; font-size: .9rem; color: var(--muted); }
 </style>
 <% end %>
 
@@ -39,61 +46,82 @@
   <div class="wrap">
     <div>
       <ol class="move-steps" aria-label="Steps">
-        <li aria-current="step">1. Your screenshots</li>
-        <li>2. Your account</li>
-        <li>3. Your store, rebuilt</li>
+        <li aria-current="step">1. Your store's address</li>
+        <li>2. Compare the copy</li>
+        <li>3. Your account</li>
       </ol>
       <h1 id="move-title">Move your store to <%= platform_name %></h1>
-      <p class="move-lede">Upload a screenshot of your current home page. Tellora rebuilds the same design, then checks it against your screenshot in a real browser and corrects it until it matches.</p>
+      <p class="move-lede">Type your store's web address. We copy its design exactly and read your products, then show your live site and the copy side by side so you can compare them before you sign up.</p>
 
       <ul class="brings">
-        <li>Same layout, colours, fonts, texts and photos as your current site</li>
-        <li>Your products in your product grid</li>
-        <li>Opens on its own Tellora address right away. Take as long as you need</li>
-        <li>When you're happy, connect your own domain from Admin → Domain</li>
+        <li>The same design: layout, colours, fonts, texts and photos</li>
+        <li>Your products, with prices, sale prices, options, categories and photos</li>
+        <li>Your old product and category links keep working, so search engines keep your ranking</li>
+        <li>Opens on its own <%= platform_name %> address first. Connect your own domain when you're happy</li>
       </ul>
-
-      <div class="howto">
-        <h2>How to take a full-page screenshot</h2>
-        <ol>
-          <li>Open your store's home page in Google Chrome on a computer.</li>
-          <li>Press <kbd>F12</kbd>, then <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> (Mac: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd>).</li>
-          <li>Type <kbd>full size screenshot</kbd> and press Enter. Chrome saves the whole page as one image.</li>
-          <li>For the phone version: press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> first, choose a phone, then repeat step 3.</li>
-        </ol>
-      </div>
     </div>
 
-    <div class="form-card">
-      <h2>Your home page screenshots</h2>
-      <p class="small">PNG, JPG or WEBP, up to 20 MB each. The whole page, top to bottom.</p>
+    <div>
+      <% if flash[:alert] %><p class="flash" role="alert"><%= flash[:alert] %></p><% end %>
 
-      <% if flash[:alert] %><p class="flash" role="alert" style="margin-top:1rem"><%= flash[:alert] %></p><% end %>
+      <div class="form-card">
+        <h2>Your store's web address</h2>
+        <p class="small">Works with Shopify, WooCommerce and most other stores. Copying takes about 5 minutes.</p>
 
-      <%= form_with url: platform_import_path, method: :post, multipart: true, data: { turbo: false } do %>
-        <label class="drop" data-drop>
-          <input type="file" name="desktop" accept="image/png,image/jpeg,image/webp" required aria-label="Desktop screenshot">
-          <div data-drop-body>
-            <strong>Desktop screenshot</strong>
-            <span>Drop the image here or click to choose it</span>
+        <%= form_with url: platform_import_copy_path, method: :post, data: { turbo: false } do %>
+          <div class="address">
+            <label for="move-address">Web address</label>
+            <input id="move-address" type="text" name="address" value="<%= @address %>" required
+                   placeholder="yourstore.com" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false">
           </div>
-        </label>
 
-        <label class="drop" data-drop>
-          <input type="file" name="mobile" accept="image/png,image/jpeg,image/webp" aria-label="Phone screenshot (optional)">
-          <div data-drop-body>
-            <strong>Phone screenshot <span class="optional">(optional, recommended)</span></strong>
-            <span>Makes your store look right on phones too</span>
-          </div>
-        </label>
+          <label class="rights">
+            <input type="checkbox" name="rights" value="1" required>
+            <span>This is my store, or I have the right to use its design and content.</span>
+          </label>
 
-        <label class="rights">
-          <input type="checkbox" name="rights" value="1" required>
-          <span>This is my store's design, or I have the right to use it.</span>
-        </label>
+          <button type="submit" class="button">Copy my store →</button>
+        <% end %>
+      </div>
 
-        <button type="submit" class="button">Continue →</button>
-      <% end %>
+      <details class="form-card"<%= ' open' if request.post? && params[:address].nil? %>>
+        <summary>No web address, or the copy didn't work?<span>Upload screenshots of your home page instead, and we rebuild the design from them.</span></summary>
+
+        <%= form_with url: platform_import_path, method: :post, multipart: true, data: { turbo: false } do %>
+          <label class="drop" data-drop>
+            <input type="file" name="desktop" accept="image/png,image/jpeg,image/webp" required aria-label="Desktop screenshot">
+            <div data-drop-body>
+              <strong>Desktop screenshot</strong>
+              <span>Drop the image here or click to choose it</span>
+            </div>
+          </label>
+
+          <label class="drop" data-drop>
+            <input type="file" name="mobile" accept="image/png,image/jpeg,image/webp" aria-label="Phone screenshot (optional)">
+            <div data-drop-body>
+              <strong>Phone screenshot <span class="optional">(optional, recommended)</span></strong>
+              <span>Makes your store look right on phones too</span>
+            </div>
+          </label>
+
+          <label class="rights">
+            <input type="checkbox" name="rights" value="1" required>
+            <span>This is my store's design, or I have the right to use it.</span>
+          </label>
+
+          <button type="submit" class="button">Continue with screenshots →</button>
+        <% end %>
+
+        <div class="howto">
+          <h2>How to take a full-page screenshot</h2>
+          <ol>
+            <li>Open your store's home page in Google Chrome on a computer.</li>
+            <li>Press <kbd>F12</kbd>, then <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> (Mac: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd>).</li>
+            <li>Type <kbd>full size screenshot</kbd> and press Enter. Chrome saves the whole page as one image.</li>
+            <li>For the phone version: press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> first, choose a phone, then repeat step 3.</li>
+          </ol>
+        </div>
+      </details>
     </div>
   </div>
 </section>

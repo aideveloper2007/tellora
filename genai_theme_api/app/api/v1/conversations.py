@@ -23,6 +23,9 @@ from app.services import site_importer
 from app.services import screenshot_design
 from app.services import design_package
 from app.services import page_editor
+from app.services import site_capture
+from app.services import store_products
+from app.services.web_guard import UnsafeAddress
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -490,3 +493,51 @@ async def page_edit(request: PageEditRequest):
     except Exception as e:
         logger.error(f"Page edit failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail={"error": {"code": "PAGE_EDIT_ERROR", "message": "The page could not be changed"}})
+
+
+# A capture runs a full browser for a few minutes, so only one runs at a time per service
+_capture_slot = asyncio.Semaphore(1)
+
+
+class SiteAddressRequest(BaseModel):
+    """The web address of the store being moved."""
+    url: str = Field(..., min_length=4, max_length=500)
+    pixel_check: bool = True
+
+
+@router.post(
+    "/site-capture",
+    summary="Copy a live store's design exactly",
+    description="Opens the home page and one product and one collection page in a real browser, keeps every CSS, "
+                "font and image file byte for byte, and returns them as a design package. With pixel_check, also "
+                "compares the copy with the live pages at 1440, 1280, 768 and 390 px and reports the match."
+)
+async def site_capture_endpoint(request: SiteAddressRequest):
+    try:
+        async with _capture_slot:
+            return await asyncio.to_thread(site_capture.capture_site, request.url, request.pixel_check)
+    except UnsafeAddress as e:
+        raise HTTPException(status_code=422, detail={"error": {"code": "SITE_ADDRESS_INVALID", "message": str(e)}})
+    except site_capture.CaptureError as e:
+        raise HTTPException(status_code=422, detail={"error": {"code": "SITE_CAPTURE_FAILED", "message": str(e)}})
+    except Exception as e:
+        logger.error(f"Site capture failed for {request.url}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail={"error": {"code": "SITE_CAPTURE_ERROR", "message": "We could not copy the design from that address"}})
+
+
+@router.post(
+    "/store-products",
+    summary="Read a live store's products",
+    description="Reads products, variants, prices, images and categories from Shopify, WooCommerce, or any site's "
+                "product pages (sitemap + JSON-LD)."
+)
+async def store_products_endpoint(request: SiteAddressRequest):
+    try:
+        return await asyncio.to_thread(store_products.find_products, request.url)
+    except UnsafeAddress as e:
+        raise HTTPException(status_code=422, detail={"error": {"code": "SITE_ADDRESS_INVALID", "message": str(e)}})
+    except store_products.ProductsError as e:
+        raise HTTPException(status_code=422, detail={"error": {"code": "STORE_PRODUCTS_NOT_FOUND", "message": str(e)}})
+    except Exception as e:
+        logger.error(f"Store products failed for {request.url}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail={"error": {"code": "STORE_PRODUCTS_ERROR", "message": "We could not read products from that address"}})

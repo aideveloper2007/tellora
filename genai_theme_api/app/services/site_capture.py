@@ -1,0 +1,852 @@
+"""Copies a store's design from its live web address, as the browser shows it.
+
+    capture_site("https://yourstore.com")  -> package (see below)
+
+What it does, for the home page and one product and one collection page:
+  1. Opens the page in Chromium (Playwright) at 1440 px, waits until it has loaded,
+     and scrolls through it so lazy images load; then at 1280, 768 and 390 px so the
+     images for those screen sizes load too.
+  2. Keeps every CSS, font, image and video file exactly as the browser received it
+     (byte for byte, nothing recompressed).
+  3. Takes the page as the browser built it (after their scripts ran), removes the
+     scripts, and points every file address at the saved copy.
+  4. Pixel check: opens their live page and the copy side by side at 1440, 1280, 768
+     and 390 px, compares the full-page screenshots pixel by pixel, and reports the
+     match per page and width.
+  5. Difference finder: compares the two pages section by section and names every
+     section that is missing, extra or a different height in the copy, and every file the
+     copy could not load. Missing files are fetched and the copy is checked again
+     (up to FIX_ROUNDS times). Sliders, marquees and timers are marked "changes by itself".
+
+The package has the same shape as design_package.build_package, so the store app
+installs it like an uploaded design:
+  { "source", "index": "index.html", "pages": {"home": "index.html", "product": ..., "collection": ...},
+    "map": {}, "files": [{"path", "content_type", "data" (base64)}],
+    "report": {"home": {"1440": {"match": 99.97, ...}, ...}, ...} }
+
+Test it on its own (writes the package to a folder and prints the report):
+    python -m app.services.site_capture https://yourstore.com /tmp/capture
+"""
+import base64
+import hashlib
+import http.server
+import io
+import json
+import logging
+import mimetypes
+import os
+import posixpath
+import re
+import shutil
+import socketserver
+import sys
+import tempfile
+import threading
+import time
+from functools import partial
+from urllib.parse import urljoin, urlsplit, urlunsplit, unquote
+
+import httpx
+from PIL import Image, ImageChops
+from playwright.sync_api import sync_playwright
+
+from app.services.web_guard import UnsafeAddress, check_url, is_public_url
+
+logger = logging.getLogger(__name__)
+
+WIDTHS = [1440, 1280, 768, 390]
+VIEW_HEIGHT = 900
+LOAD_TIMEOUT = 60_000          # ms, first load of a page
+IDLE_TIMEOUT = 6_000           # ms, waiting for the network to go quiet (trackers never stop, so keep it short)
+BAND = 100                     # px, height of the rows the report checks one by one
+PREVIEW_WIDTHS = {1440: 960, 768: 768, 390: 390}  # screen width -> width of the preview picture
+PREVIEW_MAX_HEIGHT = 16000     # px, longer pages are cut in the preview (the check still uses all of it)
+MAX_FILE = 30 * 1024 * 1024    # bytes per file
+MAX_TOTAL = 150 * 1024 * 1024  # bytes per store (the package travels as JSON)
+MAX_FILES = 3000
+DIFF_THRESHOLD = 24            # colour difference (0-255) that counts as a different pixel
+FIX_ROUNDS = 2                 # times missing files are fetched and the copy is checked again
+SIZE_TOLERANCE = 3             # px a section may differ in height before it is reported
+MAX_PROBLEMS = 15              # per page and width
+USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+KEEP_TYPES = {"stylesheet", "font", "image", "media"}
+EXTENSIONS = {
+    "text/css": ".css", "font/woff2": ".woff2", "font/woff": ".woff", "font/ttf": ".ttf",
+    "font/otf": ".otf", "application/font-woff": ".woff", "application/font-woff2": ".woff2",
+    "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/avif": ".avif",
+    "image/gif": ".gif", "image/svg+xml": ".svg", "image/x-icon": ".ico", "image/vnd.microsoft.icon": ".ico",
+    "video/mp4": ".mp4", "video/webm": ".webm",
+}
+CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""", re.I)
+CSS_IMPORT = re.compile(r"""@import\s+(?:url\()?\s*(['"])([^'"]+)\1""", re.I)
+
+# Stops transitions, so both pages are photographed in the same state
+FREEZE_CSS = ("*,*::before,*::after{transition:none!important;caret-color:transparent!important}"
+              "html{scroll-behavior:auto!important}")
+# Puts every CSS animation (marquees, tickers, fades) at its start, on both pages
+FREEZE_JS = """() => {
+  document.getAnimations().forEach(a => { try { a.pause(); a.currentTime = 0; } catch (e) {} });
+  document.querySelectorAll('video').forEach(v => { try { v.pause(); v.currentTime = 0; } catch (e) {} });
+}"""
+
+# Analytics, ads and chat trackers: they never change how the page looks, but keep the network
+# busy so every wait runs to its timeout
+TRACKERS = re.compile(
+    r"(google-analytics\.com|googletagmanager\.com|doubleclick\.net|googleadservices\.com|"
+    r"facebook\.(net|com)/(tr|signals)|connect\.facebook\.net|hotjar\.(com|io)|clarity\.ms|"
+    r"/\.well-known/shopify/monorail|monorail-edge\.shopifysvc\.com|/api/collect|/web-pixels|"
+    r"analytics\.tiktok\.com|snap\.licdn\.com|bat\.bing\.com|cdn\.mxpnl\.com)", re.I)
+# "Load more" / endless scroll: the next page of products, fetched by script while scrolling.
+# The copy keeps the first page only; the store shows its own pages of products.
+NEXT_PAGE = re.compile(r"[?&]page=([2-9]|\d\d+)\b")
+
+SCROLL_JS = """async () => {
+  const step = Math.max(300, Math.floor(window.innerHeight * 0.8));
+  let last = -1;
+  for (let i = 0; i < 80; i++) {
+    window.scrollBy(0, step);
+    await new Promise(r => setTimeout(r, 180));
+    const y = window.scrollY;
+    if (y === last) break;
+    last = y;
+  }
+  window.scrollTo(0, 0);
+  await new Promise(r => setTimeout(r, 300));
+}"""
+
+# Finds one product page and one collection page linked from the home page (same site)
+LINKS_JS = """() => {
+  const here = location.origin;
+  const links = [...document.querySelectorAll('a[href]')].map(a => a.href).filter(h => h.startsWith(here));
+  const pick = patterns => links.find(h => patterns.some(p => new URL(h).pathname.includes(p)));
+  return {
+    product: pick(['/products/', '/product/']) || null,
+    collection: pick(['/collections/', '/product-category/', '/category/', '/shop/']) || null
+  };
+}"""
+
+# Turns the live page into a static copy: removes scripts, points file addresses at the saved copies
+REWRITE_JS = """(map) => {
+  // A copied file -> its copy; any other file -> its full address, so it means the same
+  // file as on the live page wherever the copy is opened from
+  const local = (value) => {
+    if (!value || /^(data:|blob:|#|about:|javascript:)/i.test(value.trim())) return null;
+    try {
+      const u = new URL(value, document.baseURI);
+      if (!/^https?:$/.test(u.protocol)) return null;
+      const key = u.href.split('#')[0];
+      return map[key] ? map[key] + (u.hash || '') : u.href;
+    } catch (e) { return null; }
+  };
+  const swapCss = (css, base) => css.replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/gi, (m, q, ref) => {
+    if (/^(data:|#)/i.test(ref)) return m;
+    let u; try { u = new URL(ref, base); } catch (e) { return m; }
+    if (!/^https?:$/.test(u.protocol)) return m;
+    const abs = u.href.split('#')[0];
+    return `url(${q}${map[abs] || u.href}${q})`;
+  });
+  const swapSrcset = (value) => value.split(',').map(part => {
+    const bits = part.trim().split(/\\s+/);
+    const repl = local(bits[0]);
+    if (repl) bits[0] = repl;
+    return bits.join(' ');
+  }).join(', ');
+
+  const bare = h => h.replace(/^www[.]/, '');
+  document.querySelectorAll('a[href], area[href], form[action]').forEach(el => {
+    const name = el.tagName === 'FORM' ? 'action' : 'href';
+    try {
+      const u = new URL(el.getAttribute(name), document.baseURI);
+      if (/^https?:$/.test(u.protocol) && bare(u.hostname) === bare(location.hostname)) {
+        el.setAttribute(name, u.pathname + u.search + u.hash);
+      }
+    } catch (e) {}
+  });
+  document.querySelectorAll('script').forEach(s => { if (s.type !== 'application/ld+json') s.remove(); });
+  document.querySelectorAll('link[rel="modulepreload"], link[rel="preload"][as="script"], link[rel="prefetch"], link[rel="dns-prefetch"], link[rel="preconnect"], base').forEach(l => l.remove());
+  document.querySelectorAll('*').forEach(el => {
+    for (const attr of [...el.attributes]) {
+      if (/^on/i.test(attr.name)) el.removeAttribute(attr.name);
+    }
+    for (const name of ['src', 'poster', 'data-src', 'data-bg', 'data-background']) {
+      const repl = local(el.getAttribute(name)); if (repl) el.setAttribute(name, repl);
+    }
+    if (el.tagName === 'LINK') { const repl = local(el.getAttribute('href')); if (repl) el.setAttribute('href', repl); }
+    for (const name of ['srcset', 'data-srcset', 'imagesrcset']) {
+      const v = el.getAttribute(name); if (v) el.setAttribute(name, swapSrcset(v));
+    }
+    const style = el.getAttribute('style');
+    if (style && /url\\(/i.test(style)) el.setAttribute('style', swapCss(style, document.baseURI));
+  });
+  document.querySelectorAll('style').forEach(s => { s.textContent = swapCss(s.textContent, document.baseURI); });
+  return '<!DOCTYPE html>\\n' + document.documentElement.outerHTML;
+}"""
+
+
+# Every section of the page (wide or near the top of the tree): where it is and how tall,
+# keyed by its place in the page so the same section is found in the live page and the copy
+BLOCKS_JS = r"""() => {
+  const skip = new Set(['SCRIPT', 'NOSCRIPT', 'LINK', 'STYLE', 'META', 'TEMPLATE', 'BR', 'svg', 'PATH']);
+  const dynamic = /slide|carousel|swiper|slick|splide|flickity|glide|marquee|ticker|countdown|timer|announcement|rotat|scrolling-text|testimonial/i;
+  const vw = window.innerWidth;
+  const out = [];
+  const nameOf = el => {
+    let n = el.tagName.toLowerCase();
+    if (el.id) n += '#' + el.id;
+    const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
+    if (cls.length) n += '.' + cls.join('.');
+    return n.slice(0, 90);
+  };
+  const state = /active|visible|loaded|loading|open|show|hidden|animat|current|selected|initialized|^is-|^js-|^aos/i;
+  const signature = el => {
+    const cls = typeof el.className === 'string'
+      ? el.className.trim().split(/\s+/).filter(c => c && !state.test(c))[0] : '';
+    return el.tagName.toLowerCase() + (el.id && !/\d{4,}/.test(el.id) ? '#' + el.id : (cls ? '.' + cls : ''));
+  };
+  const walk = (el, path, depth, inDynamic) => {
+    const counts = {};
+    for (const c of el.children) {
+      if (skip.has(c.tagName)) continue;
+      const sig = signature(c);
+      counts[sig] = (counts[sig] || 0) + 1;
+      const key = path + '>' + sig + ':' + counts[sig];
+      const r = c.getBoundingClientRect();
+      const cs = getComputedStyle(c);
+      const visible = r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+      const cls = typeof c.className === 'string' ? c.className : '';
+      const dyn = inDynamic || dynamic.test(cls) || dynamic.test(c.id || '');
+      if (depth <= 3 || (r.width >= vw * 0.4 && r.height >= 24)) {
+        out.push({ k: key, n: nameOf(c), y: Math.round(r.top + window.scrollY), h: Math.round(r.height), v: visible,
+                   t: (c.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60), dyn: dyn });
+        if (depth < 12 && out.length < 2500) walk(c, key, depth + 1, dyn);
+      }
+    }
+  };
+  walk(document.body, 'body', 0, false);
+  const broken = [...document.images].filter(i => i.complete && i.naturalWidth === 0 && (i.currentSrc || i.src))
+                                     .map(i => i.currentSrc || i.src).slice(0, 50);
+  return { blocks: out, broken: broken };
+}"""
+
+
+class CaptureError(Exception):
+    pass
+
+
+# ---- files ---------------------------------------------------------------------
+
+def _local_path(url: str, content_type: str) -> str:
+    """Where a file is saved: assets/<host>/<path>, with a short hash when the address has a query."""
+    parts = urlsplit(url)
+    path = unquote(parts.path or "/")
+    if path.endswith("/"):
+        path += "index"
+    path = posixpath.normpath("/" + path).lstrip("/")
+    path = re.sub(r"[^A-Za-z0-9._/\-]", "_", path)[:180] or "file"
+    base, ext = posixpath.splitext(path)
+    known = EXTENSIONS.get(content_type.split(";")[0].strip().lower())
+    if not ext or (known and ext.lower() not in (known, ".jpeg", ".woff", ".woff2")):
+        ext = known or ext or ".bin"
+    if parts.query:
+        base += "__" + hashlib.sha1(parts.query.encode()).hexdigest()[:10]
+    host = re.sub(r"[^A-Za-z0-9.\-]", "_", parts.hostname or "site")
+    return f"assets/{host}/{base}{ext}"
+
+
+class Files:
+    """The files of the copy, keyed by their original address."""
+
+    def __init__(self):
+        self.by_url = {}   # url -> {"path", "content_type", "data"}
+        self.total = 0
+
+    def add(self, url: str, content_type: str, data: bytes):
+        url = url.split("#")[0]
+        if url in self.by_url or not data or len(data) > MAX_FILE:
+            return
+        if self.total + len(data) > MAX_TOTAL or len(self.by_url) >= MAX_FILES:
+            return
+        self.by_url[url] = {"path": _local_path(url, content_type or ""), "content_type": content_type or "", "data": data}
+        self.total += len(data)
+
+    def path_map(self) -> dict:
+        return {url: f["path"] for url, f in self.by_url.items()}
+
+
+def _is_css(entry: dict, url: str) -> bool:
+    return "text/css" in entry["content_type"] or urlsplit(url).path.lower().endswith(".css")
+
+
+def _fetch(client: httpx.Client, url: str):
+    if not is_public_url(url):
+        return None
+    try:
+        r = client.get(url)
+        if r.status_code == 200 and len(r.content) <= MAX_FILE:
+            return r.headers.get("content-type", ""), r.content
+    except httpx.HTTPError:
+        pass
+    return None
+
+
+def _complete_css(files: Files):
+    """Fetches what the CSS files refer to but the browser did not load (other screen sizes,
+    hover images, imported CSS), then points the CSS at the saved copies."""
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True) as client:
+        for _round in range(3):  # @import chains
+            missing = set()
+            for url, entry in list(files.by_url.items()):
+                if not _is_css(entry, url):
+                    continue
+                css = entry["data"].decode("utf-8", "replace")
+                for match in list(CSS_URL.finditer(css)) + list(CSS_IMPORT.finditer(css)):
+                    ref = match.group(2).strip()
+                    if ref.startswith(("data:", "#")):
+                        continue
+                    absolute = urljoin(url, ref).split("#")[0]
+                    if absolute not in files.by_url:
+                        missing.add(absolute)
+            if not missing:
+                break
+            for absolute in list(missing)[:400]:
+                fetched = _fetch(client, absolute)
+                if fetched:
+                    files.add(absolute, fetched[0], fetched[1])
+
+    mapping = files.path_map()
+    for url, entry in files.by_url.items():
+        if not _is_css(entry, url):
+            continue
+        own_dir = posixpath.dirname(entry["path"])
+
+        def swap(match, url=url, own_dir=own_dir):
+            quote, ref = match.group(1), match.group(2).strip()
+            if ref.startswith(("data:", "#")):
+                return match.group(0)
+            absolute, _, fragment = urljoin(url, ref).partition("#")
+            target = mapping.get(absolute)
+            if not target:
+                return match.group(0)
+            rel = posixpath.relpath(target, own_dir) + (f"#{fragment}" if fragment else "")
+            return match.group(0).replace(match.group(2), rel)
+
+        css = entry["data"].decode("utf-8", "replace")
+        css = CSS_URL.sub(swap, css)
+        css = CSS_IMPORT.sub(swap, css)
+        entry["data"] = css.encode("utf-8")
+
+
+# ---- browser -------------------------------------------------------------------
+
+def _guard_routes(context, allow_local_port=None):
+    """Blocks requests to private addresses (and to scripts' trackers we never need)."""
+    def handle(route):
+        url = route.request.url
+        parts = urlsplit(url)
+        if url.startswith(("data:", "blob:")):
+            return route.continue_()
+        if allow_local_port and parts.hostname == "127.0.0.1" and parts.port == allow_local_port:
+            return route.continue_()
+        if not is_public_url(url) or TRACKERS.search(url):
+            return route.abort()
+        if route.request.resource_type in ("fetch", "xhr") and NEXT_PAGE.search(url):
+            return route.abort()
+        return route.continue_()
+    context.route("**/*", handle)
+
+
+def _fresh_context(browser, allow_local_port=None):
+    """A new, empty browser session for every page: no cookies or saved data from an earlier
+    page. (Stores remember what was viewed, e.g. a "Recently viewed" section, and would show
+    it on the next page.)"""
+    context = browser.new_context(viewport={"width": WIDTHS[0], "height": VIEW_HEIGHT},
+                                  user_agent=USER_AGENT, device_scale_factor=1, locale="en-US",
+                                  service_workers="block")
+    _guard_routes(context, allow_local_port=allow_local_port)
+    return context
+
+
+def _settle(page):
+    try:
+        page.wait_for_load_state("networkidle", timeout=IDLE_TIMEOUT)
+    except Exception:
+        pass
+    page.evaluate(SCROLL_JS)
+    try:
+        page.wait_for_load_state("networkidle", timeout=IDLE_TIMEOUT)
+    except Exception:
+        pass
+
+
+def _capture_page(browser, url: str, files: Files) -> dict:
+    """Keeps the page's files; returns links to a product and a collection page, and the site's title."""
+    context = _fresh_context(browser)
+    try:
+        return _capture_in(context, url, files)
+    finally:
+        context.close()
+
+
+def _capture_in(context, url: str, files: Files) -> dict:
+    page = context.new_page()
+
+    def keep(response):
+        try:
+            kind = response.request.resource_type
+            if kind not in KEEP_TYPES or response.status != 200:
+                return
+            files.add(response.url, response.headers.get("content-type", ""), response.body())
+        except Exception:
+            pass
+
+    page.on("response", keep)
+    try:
+        page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
+    except Exception as e:
+        page.close()
+        raise CaptureError(f"The page {url} did not load ({type(e).__name__})") from e
+
+    _settle(page)
+    for width in WIDTHS[1:]:  # load the images used at the other screen sizes
+        page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+        _settle(page)
+    page.set_viewport_size({"width": WIDTHS[0], "height": VIEW_HEIGHT})
+    _settle(page)
+
+    links = page.evaluate(LINKS_JS)
+    links["site"] = page.evaluate("""() => ({
+      title: (document.querySelector('meta[property="og:site_name"]') || {}).content || document.title || '',
+      description: (document.querySelector('meta[name="description"]') || document.querySelector('meta[property="og:description"]') || {}).content || ''
+    })""")
+    page.close()
+    return links
+
+
+def _rewrite_page(browser, url: str, mapping: dict) -> str:
+    """Opens the page again (files now known) and returns the static copy's HTML."""
+    context = _fresh_context(browser)
+    try:
+        page = context.new_page()
+        page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
+        _settle(page)
+        # Addresses are made relative to the copy's root (index.html sits there)
+        return page.evaluate(REWRITE_JS, mapping)
+    finally:
+        context.close()
+
+
+# ---- pixel check ----------------------------------------------------------------
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_head(self):
+        # Files are saved without their query; serve them whatever query is asked
+        self.path = self.path.split("?")[0]
+        return super().send_head()
+
+
+def _serve(folder: str):
+    handler = partial(_QuietHandler, directory=folder)
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def _shot(browser, url: str, width: int, port=None) -> dict:
+    """Full-page picture plus the page's sections. For the copy (port set) also the files it
+    could not load: 'failed' (not in the copy) and 'outside' (still loaded from another site)."""
+    context = _fresh_context(browser, allow_local_port=port)
+    failed, outside = set(), set()
+    try:
+        page = context.new_page()
+        if port:
+            def watch(response):
+                try:
+                    kind = response.request.resource_type
+                    host = urlsplit(response.url).hostname
+                    if kind not in KEEP_TYPES:
+                        return
+                    if host == "127.0.0.1" and response.status >= 400:
+                        failed.add(response.url)
+                    elif host != "127.0.0.1" and response.ok:
+                        outside.add(response.url)
+                except Exception:
+                    pass
+            page.on("response", watch)
+        page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+        page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
+        _settle(page)
+        page.add_style_tag(content=FREEZE_CSS)
+        page.evaluate(FREEZE_JS)
+        page.wait_for_timeout(500)
+        info = page.evaluate(BLOCKS_JS)
+        png = page.screenshot(full_page=True)
+    finally:
+        context.close()
+    return {"image": Image.open(io.BytesIO(png)).convert("RGB"), "blocks": info.get("blocks") or [],
+            "broken": info.get("broken") or [], "failed": sorted(failed), "outside": sorted(outside)}
+
+
+def _under(key: str, keys) -> bool:
+    return any(key.startswith(k + ">") for k in keys)
+
+
+def _find_problems(live: dict, copy: dict) -> list:
+    """Sections that are missing, extra or a different height in the copy, top to bottom.
+    Only the innermost section that explains a difference is named."""
+    a = {b["k"]: b for b in live["blocks"]}
+    b = {c["k"]: c for c in copy["blocks"]}
+    dynamic = {k for k, v in a.items() if v["dyn"]} | {k for k, v in b.items() if v["dyn"]}
+    problems = []
+
+    def add(kind, key, block):
+        problems.append({
+            "kind": kind, "section": block["n"], "text": block["t"], "y": block["y"],
+            "original_height": a[key]["h"] if key in a and a[key]["v"] else 0,
+            "copy_height": b[key]["h"] if key in b and b[key]["v"] else 0,
+            "changes_by_itself": key in dynamic or _under(key, dynamic),
+        })
+
+    missing = [k for k, v in a.items() if v["v"] and v["h"] > 2 and not (k in b and b[k]["v"])]
+    missing = [k for k in missing if not _under(k, missing)]
+    for k in missing:
+        add("missing", k, a[k])
+
+    extra = [k for k, v in b.items() if v["v"] and v["h"] > 2 and not (k in a and a[k]["v"])]
+    extra = [k for k in extra if not _under(k, extra)]
+    for k in extra:
+        add("extra", k, b[k])
+
+    gone = missing + extra
+    sized = [k for k in a if k in b and a[k]["v"] and b[k]["v"]
+             and abs(a[k]["h"] - b[k]["h"]) > SIZE_TOLERANCE and not _under(k, gone)]
+    for k in sized:
+        if not any(o.startswith(k + ">") for o in sized):  # a section inside explains it
+            add("height", k, a[k])
+
+    problems.sort(key=lambda p: (p["changes_by_itself"], p["y"]))
+    return problems[:MAX_PROBLEMS]
+
+
+def _problem_text(p: dict) -> str:
+    what = f'{p["section"]}' + (f' "{p["text"][:40]}"' if p["text"] else "")
+    if p["kind"] == "missing":
+        line = f"missing in the copy: {what} ({p['original_height']}px tall in the original, at {p['y']}px)"
+    elif p["kind"] == "extra":
+        line = f"extra in the copy: {what} ({p['copy_height']}px tall, at {p['y']}px; not shown in the original)"
+    else:
+        line = f"different height: {what} (original {p['original_height']}px, copy {p['copy_height']}px, at {p['y']}px)"
+    return line + (" [changes by itself: slider/marquee/timer]" if p["changes_by_itself"] else "")
+
+
+def _bands(diff: Image.Image) -> list:
+    """Rows of the page that differ, merged: [[from_y, to_y, percent different], ...]"""
+    rows = []
+    for top in range(0, diff.height, BAND):
+        strip = diff.crop((0, top, diff.width, min(top + BAND, diff.height)))
+        changed = strip.histogram()[255]
+        share = 100 * changed / (strip.width * strip.height)
+        if share >= 0.5:
+            if rows and rows[-1][1] == top:
+                rows[-1][1] = top + strip.height
+                rows[-1][2] = round(max(rows[-1][2], share), 1)
+            else:
+                rows.append([top, top + strip.height, round(share, 1)])
+    return rows[:20]
+
+
+def _jpeg(image: Image.Image, width: int) -> str:
+    if image.width != width:
+        image = image.resize((width, max(1, round(image.height * width / image.width))), Image.LANCZOS)
+    if image.height > PREVIEW_MAX_HEIGHT:
+        image = image.crop((0, 0, image.width, PREVIEW_MAX_HEIGHT))
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=72, optimize=True, progressive=True)
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def _keep_images(previews, folder, name, width, original, copy, diff):
+    """original / copy / copy with the differences in red: as JPEG for the preview page and,
+    in the local test, as PNG in <folder>/_check."""
+    marked = copy.copy()
+    marked.paste(Image.new("RGB", marked.size, (255, 0, 0)), (0, 0), diff)
+    if folder:
+        out = os.path.join(folder, "_check")
+        os.makedirs(out, exist_ok=True)
+        original.save(os.path.join(out, f"{name}-{width}-original.png"))
+        copy.save(os.path.join(out, f"{name}-{width}-copy.png"))
+        marked.save(os.path.join(out, f"{name}-{width}-diff.png"))
+    if width in PREVIEW_WIDTHS:
+        size = PREVIEW_WIDTHS[width]
+        previews.setdefault(name, {})[str(width)] = {
+            "original": _jpeg(original, size), "copy": _jpeg(copy, size), "diff": _jpeg(marked, size)}
+
+
+def _compare(original: Image.Image, copy: Image.Image, save=None) -> dict:
+    """Pixel comparison of two full-page pictures."""
+    width = max(original.width, copy.width)
+    height = max(original.height, copy.height)
+    a = Image.new("RGB", (width, height), "white")
+    b = Image.new("RGB", (width, height), "white")
+    a.paste(original, (0, 0))
+    b.paste(copy, (0, 0))
+    diff = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > DIFF_THRESHOLD else 0)
+    changed = sum(diff.histogram()[255:])
+    box = diff.getbbox()
+    first_screen = diff.crop((0, 0, width, min(VIEW_HEIGHT, height)))
+    first_changed = first_screen.histogram()[255]
+    if save:
+        save(a, b, diff)
+    return {
+        "match": round(100 * (1 - changed / (width * height)), 3),
+        "first_screen_match": round(100 * (1 - first_changed / (first_screen.width * first_screen.height)), 3),
+        "different_rows": _bands(diff),
+        "original_height": original.height,
+        "copy_height": copy.height,
+        "first_difference": list(box) if box else None,
+    }
+
+
+def _fix_files(folder: str, live_url: str, copy_shot: dict, client: httpx.Client, sources: dict,
+               live_shot: dict = None) -> list:
+    """Fetches the files the copy could not load and puts them in the copy. Returns what was fixed.
+    sources: copy path -> the address it was copied from. A file that is broken on the live
+    page too is left as it is (the copy must look like the original, not better)."""
+    fixed = []
+    broken_live = set((live_shot or {}).get("broken") or [])
+    origin = "{0.scheme}://{0.netloc}".format(urlsplit(live_url))
+    folder = os.path.abspath(folder)
+    # 1. a copied file that is missing, or a path of their site the copy does not have (/cdn/shop/x.png)
+    for url in sorted(set(copy_shot["failed"]) | {u for u in copy_shot["broken"] if urlsplit(u).hostname == "127.0.0.1"}):
+        parts = urlsplit(url)
+        rel = unquote(parts.path).lstrip("/")
+        target = os.path.normpath(os.path.join(folder, rel))
+        if not rel or not target.startswith(folder + os.sep) or os.path.exists(target):
+            continue
+        source = sources.get(rel) or (origin + parts.path + (f"?{parts.query}" if parts.query else ""))
+        fetched = _fetch(client, source)
+        if fetched:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as fh:
+                fh.write(fetched[1])
+            fixed.append(f"fetched {parts.path}")
+    # 2. still loaded from another site: saved in the copy and the page pointed at it
+    for url in copy_shot["outside"]:
+        if url in broken_live:
+            continue
+        fetched = _fetch(client, url)
+        if not fetched:
+            continue
+        rel = _local_path(url, fetched[0])
+        target = os.path.join(folder, rel)
+        if not os.path.exists(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as fh:
+                fh.write(fetched[1])
+        if _point_at(folder, url, rel):
+            fixed.append(f"copied {url[:120]}")
+    return fixed
+
+
+def _point_at(folder: str, url: str, rel: str) -> bool:
+    """Replaces the address url with the copy's file rel in the pages and CSS files."""
+    changed = False
+    variants = {url, url.replace("&", "&amp;")}
+    for root, _dirs, names in os.walk(folder):
+        if os.path.basename(root) == "_check":
+            continue
+        for name in names:
+            if not name.endswith((".html", ".css")):
+                continue
+            path = os.path.join(root, name)
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            if not any(v in text for v in variants):
+                continue
+            here = os.path.relpath(root, folder).replace(os.sep, "/")
+            target = rel if here == "." else posixpath.relpath(rel, here)
+            for v in variants:
+                text = text.replace(v, target)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            changed = True
+    return changed
+
+
+def _check_one(browser, port, live_url, file_name, width, live_shot, save):
+    copy_shot = _shot(browser, f"http://127.0.0.1:{port}/{file_name}", width, port=port)
+    result = _compare(live_shot["image"], copy_shot["image"], save=save)
+    problems = _find_problems(live_shot, copy_shot)
+    result["problems"] = problems
+    broken_live = set(live_shot["broken"])
+    not_loaded = set(copy_shot["failed"]) | set(copy_shot["broken"])
+    result["missing_files"] = sorted(not_loaded - broken_live)[:30]
+    result["broken_on_live"] = sorted(not_loaded & broken_live)[:30]
+    result["outside_files"] = copy_shot["outside"][:30]
+    return result, copy_shot
+
+
+def _pixel_check(browser, pages: dict, folder: str, save_png: bool, sources: dict = None) -> tuple:
+    """Returns (report, previews). Checks every page and width, fetches the files the copy
+    could not load, and checks again (live pictures are taken once and kept)."""
+    server = _serve(folder)
+    port = server.server_address[1]
+    report, previews, live = {}, {}, {}
+    try:
+        with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True) as client:
+            for name, (live_url, file_name) in pages.items():
+                report[name] = {}
+                for width in WIDTHS:
+                    save = partial(_keep_images, previews, folder if save_png else None, name, width)
+                    try:
+                        live[(name, width)] = _shot(browser, live_url, width)
+                        result, copy_shot = _check_one(browser, port, live_url, file_name, width,
+                                                       live[(name, width)], save)
+                        fixes = []
+                        for _round in range(FIX_ROUNDS):
+                            if not (copy_shot["failed"] or copy_shot["outside"] or copy_shot["broken"]):
+                                break
+                            done = _fix_files(folder, live_url, copy_shot, client, sources or {},
+                                              live[(name, width)])
+                            if not done:
+                                break
+                            fixes.extend(done)
+                            result, copy_shot = _check_one(browser, port, live_url, file_name, width,
+                                                           live[(name, width)], save)
+                        result["fixed"] = fixes[:30]
+                        report[name][str(width)] = result
+                    except Exception as e:
+                        report[name][str(width)] = {"error": f"{type(e).__name__}: {e}"[:200]}
+    finally:
+        server.shutdown()
+    return report, previews
+
+
+WIDTH_NAMES = {"1440": "computer 1440px", "1280": "laptop 1280px", "768": "tablet 768px", "390": "phone 390px"}
+
+
+def report_text(report: dict) -> str:
+    """The report in plain text, to read or paste."""
+    lines = []
+    for page, widths in report.items():
+        for width, r in widths.items():
+            head = f"{page} / {WIDTH_NAMES.get(width, width)}: "
+            if "error" in r:
+                lines.append(head + "could not check (" + r["error"] + ")")
+                continue
+            lines.append(head + f"{r['match']}% match, first screen {r['first_screen_match']}%, "
+                                f"height original {r['original_height']}px / copy {r['copy_height']}px")
+            for p in r.get("problems") or []:
+                lines.append("  - " + _problem_text(p))
+            for f in r.get("missing_files") or []:
+                lines.append("  - file not in the copy: " + f[:160])
+            for f in r.get("outside_files") or []:
+                lines.append("  - still loaded from another site: " + f[:160])
+            for f in r.get("broken_on_live") or []:
+                lines.append("  - broken on the live site too (left as it is): " + f[:160])
+            for f in r.get("fixed") or []:
+                lines.append("  - fixed: " + f)
+            if not (r.get("problems") or r.get("missing_files") or r.get("outside_files")) and r["match"] >= 99.9:
+                lines.append("  - no differences")
+    return "\n".join(lines)
+
+
+# ---- main ---------------------------------------------------------------------------
+
+def _folder_files(folder: str) -> list:
+    """Every file of the copy (after the fixes), for the package."""
+    out = []
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if d != "_check"]
+        for name in names:
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, folder).replace(os.sep, "/")
+            kind = "text/html" if rel.endswith(".html") else (mimetypes.guess_type(rel)[0] or "application/octet-stream")
+            with open(path, "rb") as fh:
+                out.append({"path": rel, "content_type": kind, "data": base64.b64encode(fh.read()).decode()})
+    return out
+
+
+def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) -> dict:
+    url = check_url(url)
+    started = time.time()
+    files = Files()
+
+    with sync_playwright() as p:
+        launch = {"args": ["--no-sandbox", "--disable-dev-shm-usage"]}
+        if os.environ.get("CHROMIUM_PATH"):  # a system Chrome instead of Playwright's own (tests)
+            launch["executable_path"] = os.environ["CHROMIUM_PATH"]
+        browser = p.chromium.launch(**launch)
+        try:
+            links = _capture_page(browser, url, files)
+            targets = {"home": url}
+            for name in ("product", "collection"):
+                if links.get(name):
+                    targets[name] = links[name]
+                    try:
+                        _capture_page(browser, links[name], files)
+                    except CaptureError as e:
+                        logger.warning(str(e))
+                        targets.pop(name)
+
+            _complete_css(files)
+            mapping = files.path_map()
+
+            names = {"home": "index.html", "product": "product.html", "collection": "collection.html"}
+            pages = {}
+            for name, live in targets.items():
+                pages[name] = _rewrite_page(browser, live, mapping)
+
+            folder = keep_folder or tempfile.mkdtemp(prefix="capture-")
+            for entry in files.by_url.values():
+                target = os.path.join(folder, entry["path"])
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "wb") as fh:
+                    fh.write(entry["data"])
+            for name, html in pages.items():
+                with open(os.path.join(folder, names[name]), "w", encoding="utf-8") as fh:
+                    fh.write(html)
+
+            report, previews = {}, {}
+            if pixel_check:
+                report, previews = _pixel_check(browser, {n: (targets[n], names[n]) for n in pages}, folder,
+                                                save_png=bool(keep_folder),
+                                                sources={e["path"]: u for u, e in files.by_url.items()})
+            package_files = _folder_files(folder)
+        finally:
+            browser.close()
+            if not keep_folder and "folder" in locals():
+                shutil.rmtree(folder, ignore_errors=True)
+
+    package = {
+        "source": url,
+        "index": "index.html",
+        "pages": {name: names[name] for name in pages},
+        "links": targets,
+        "map": {},
+        "files": package_files,
+        "site": {k: str(v)[:300] for k, v in (links.get("site") or {}).items()},
+        "report": report,
+        "report_text": report_text(report),
+        "previews": previews,
+        "stats": {"files": len(files.by_url), "bytes": files.total, "seconds": round(time.time() - started, 1)},
+    }
+    logger.info(f"Captured {url}: {package['stats']} pages={list(pages)}")
+    return package
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    if len(sys.argv) < 2:
+        print("python -m app.services.site_capture https://yourstore.com [folder]")
+        sys.exit(1)
+    out = sys.argv[2] if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="capture-")
+    result = capture_site(sys.argv[1], keep_folder=out)
+    print(json.dumps({"folder": out, "pages": result["pages"], "links": result["links"], "site": result["site"],
+                      "stats": result["stats"]}, indent=2))
+    print("\n" + result["report_text"])
