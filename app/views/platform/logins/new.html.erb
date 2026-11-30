@@ -1,0 +1,43 @@
+<% content_for :title, "Log in | #{platform_name}" %>
+<% domain = TenantResolver.platform_domains.first || request.host %>
+<% content_for :head do %>
+<style>
+  .login { padding: clamp(3rem, 8vw, 5.5rem) 0; }
+  .login-card { max-width: 30rem; margin: 0 auto; background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: clamp(1.5rem, 4vw, 2.2rem); box-shadow: 0 40px 80px -45px rgba(249,115,22,.30); }
+  .login-card h1 { font-size: clamp(1.8rem, 1.4rem + 1.5vw, 2.3rem); font-weight: 800; letter-spacing: -.03em; }
+  .login-card > p { margin-top: .6rem; color: var(--muted); }
+  .login-card form { margin-top: 1.6rem; }
+  .login-card label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .45rem; }
+  .store-field { display: flex; align-items: center; background: #fff8f1; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .store-field:focus-within { border-color: var(--ember-text); box-shadow: 0 0 0 3px rgba(249,115,22,.18); }
+  .store-field input { flex: 1; min-width: 0; border: 0; background: transparent; padding: .85rem .9rem; font: inherit; font-size: 1rem; color: var(--ink); outline: none; }
+  .store-field span { padding: 0 .9rem 0 0; color: var(--dim); font-size: .92rem; white-space: nowrap; }
+  .login-card .button { margin-top: 1rem; width: 100%; }
+  .login-card .flash { margin: 1.2rem 0 0; }
+  .login-foot { margin-top: 1.4rem; font-size: .9rem; color: var(--muted); text-align: center; }
+  .login-foot a { color: var(--ember-text); font-weight: 600; text-decoration: none; }
+</style>
+<% end %>
+
+<section class="login" aria-labelledby="login-title">
+  <div class="wrap">
+    <div class="login-card">
+      <h1 id="login-title">Log in to your store</h1>
+      <p>Type your store's name. We take you to your store's admin to sign in.</p>
+
+      <% if flash[:alert] %><p class="flash" role="alert"><%= flash[:alert] %></p><% end %>
+
+      <%= form_with url: platform_login_path, method: :post, data: { turbo: false } do %>
+        <label for="store">Your store</label>
+        <div class="store-field">
+          <input id="store" name="store" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="yourstore" value="<%= @store %>">
+          <span>.<%= domain %></span>
+        </div>
+        <button type="submit" class="button">Continue →</button>
+      <% end %>
+
+      <p class="login-foot">No store yet? <a href="<%= platform_landing_path(anchor: 'build') %>">Start free</a></p>
+    </div>
+  </div>
+</section>

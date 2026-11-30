@@ -13,6 +13,10 @@ Rails.application.routes.draw do
     post '/builds/:token/retry',  to: 'platform/store_builds#try_again',  as: :platform_store_build_retry
     get  '/builds/:token/open',   to: 'platform/store_builds#open',       as: :platform_store_build_open
 
+    # "Log in": owners type their store name and go to their store's own admin
+    get  '/login',                to: 'platform/logins#new',              as: :platform_login
+    post '/login',                to: 'platform/logins#create'
+
     # "Move my store": by web address (design copied, products read, preview) or by screenshots
     get  '/move',                 to: 'platform/imports#new',             as: :platform_import
     post '/move',                 to: 'platform/imports#create'

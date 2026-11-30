@@ -3,292 +3,299 @@
 <% currency_keys = TelloraPlans.currencies.keys %>
 <% content_for :head do %>
 <style>
-  /* ---------- Hero ---------- */
-  .hero { position: relative; overflow: hidden; background: var(--ink); color: var(--text-dark); padding: clamp(3.5rem, 8vw, 6.5rem) 0 clamp(3.5rem, 7vw, 5.5rem); }
-  .hero::before { content: ''; position: absolute; inset: 0; background-image: linear-gradient(var(--line-dark) 1px, transparent 1px), linear-gradient(90deg, var(--line-dark) 1px, transparent 1px); background-size: 56px 56px; -webkit-mask-image: radial-gradient(ellipse 70% 60% at 70% 40%, #000 20%, transparent 75%); mask-image: radial-gradient(ellipse 70% 60% at 70% 40%, #000 20%, transparent 75%); opacity: 0.55; }
-  .glow { position: absolute; width: 46rem; height: 46rem; right: -10rem; top: -8rem; background: radial-gradient(circle, rgba(255,90,31,.38), rgba(255,138,61,.12) 40%, transparent 68%); filter: blur(10px); pointer-events: none; animation: breathe 7s ease-in-out infinite; }
-  @keyframes breathe { 50% { transform: scale(1.08); opacity: .8; } }
-  .hero > .wrap { position: relative; display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(2rem, 5vw, 4.5rem); align-items: center; }
-  .eyebrow { display: inline-flex; align-items: center; gap: .55rem; padding: .4rem .8rem .4rem .45rem; border-radius: 999px; border: 1px solid var(--line-dark); background: rgba(255,255,255,.04); font-size: .82rem; color: var(--muted-dark); }
-  .eyebrow b { background: rgba(255,90,31,.16); color: var(--ember-2); font-weight: 600; padding: .2rem .55rem; border-radius: 999px; font-size: .75rem; }
-  .hero h1 { margin-top: 1.4rem; font-size: clamp(2.5rem, 5vw, 4.25rem); line-height: 1; font-weight: 800; }
-  .hero h1 em { font-style: normal; background: linear-gradient(120deg, var(--ember) 10%, var(--ember-2) 60%, #ffc27a); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .lede { margin-top: 1.4rem; font-size: clamp(1.05rem, 1.6vw, 1.2rem); line-height: 1.55; color: var(--muted-dark); max-width: 33rem; }
-
-  .prompt { margin-top: 2rem; background: var(--ink-2); border: 1px solid var(--line-dark); border-radius: 20px; padding: .6rem; box-shadow: 0 30px 60px -30px rgba(0,0,0,.8); transition: border-color .2s, box-shadow .2s; }
-  .prompt:focus-within { border-color: rgba(255,90,31,.55); box-shadow: 0 0 0 4px rgba(255,90,31,.12), 0 30px 60px -30px rgba(0,0,0,.8); }
-  .prompt label { position: absolute; left: -9999px; }
-  .prompt textarea { width: 100%; min-height: 5.2rem; resize: none; background: transparent; border: 0; outline: 0; color: var(--text-dark); font: 400 1.05rem/1.5 var(--font-body); padding: .7rem .8rem 0; }
-  .prompt textarea::placeholder { color: #6e6c7a; }
-  .prompt-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .3rem .2rem .2rem .8rem; }
-  .prompt-row span { font-size: .8rem; color: #6e6c7a; }
-  .hero .flash { margin: 1.5rem 0 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
-  .chip { border: 1px solid var(--line-dark); background: transparent; color: var(--muted-dark); font: 500 .82rem var(--font-body); padding: .5rem .8rem; border-radius: 999px; cursor: pointer; transition: all .15s; }
-  .chip:hover, .chip[aria-pressed="true"] { color: #fff; border-color: rgba(255,255,255,.3); }
-
-  /* ---------- Store machine ---------- */
-  .machine { position: relative; padding-top: 4.6rem; }
-  .browser { position: relative; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 50px 100px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.08), 0 0 80px -20px rgba(255,90,31,.35); }
-  .bbar { display: flex; align-items: center; gap: .8rem; padding: .7rem .9rem; background: #f1efec; border-bottom: 1px solid #e4e0da; }
-  .dots { display: flex; gap: .35rem; } .dots span { width: .65rem; height: .65rem; border-radius: 50%; background: #d5d0c8; }
-  .url { flex: 1; min-width: 0; display: flex; align-items: center; gap: .45rem; background: #fff; border-radius: 8px; padding: .38rem .7rem; font-size: .78rem; color: #55524d; }
-  .url span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .url .lock { flex: none; width: .7rem; height: .7rem; border-radius: 2px; background: var(--live); opacity: 0; transition: opacity .3s; }
-  .url.secure .lock { opacity: 1; }
-  .live-badge { font: 700 .68rem var(--font-body); letter-spacing: .06em; color: #fff; background: var(--live); padding: .3rem .55rem; border-radius: 999px; opacity: 0; transform: scale(.6); transition: all .35s cubic-bezier(.2,1.6,.4,1); }
-  .live-badge.on { opacity: 1; transform: scale(1); }
-
-  .store { --s-bg: #f4ede3; --s-ink: #2a1a12; --s-accent: #9c3b1f; --s-font: Georgia, serif; --s-hero: linear-gradient(120deg,#5a3220,#b87445 60%,#e6b886); --s-p1: linear-gradient(150deg,#c98b5b,#6b3a22); --s-p2: linear-gradient(150deg,#e2c3a0,#a06a43); --s-p3: linear-gradient(150deg,#7e5639,#3a2216);
-    background: var(--s-bg); color: var(--s-ink); height: 25.5rem; padding: 1rem 1.2rem; display: grid; grid-template-rows: auto auto 1fr; gap: .9rem; transition: background .5s, color .5s; }
-  .s-head { display: flex; align-items: center; justify-content: space-between; }
-  .s-logo { font: 500 1.15rem var(--s-font); letter-spacing: -.01em; }
-  .s-nav { display: flex; gap: .9rem; font-size: .7rem; opacity: .7; }
-  .s-hero { position: relative; border-radius: 10px; height: 9.5rem; background: var(--s-hero); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 1rem; color: #fff; }
-  .s-hero::after { content: ''; position: absolute; right: -2rem; top: -2rem; width: 10rem; height: 10rem; border-radius: 50%; background: rgba(255,255,255,.14); }
-  .s-hero h4 { position: relative; z-index: 1; font: 500 1.35rem/1.1 var(--s-font); letter-spacing: 0; max-width: 17rem; }
-  .s-hero span { position: relative; z-index: 1; margin-top: .6rem; align-self: flex-start; font-size: .66rem; font-weight: 600; background: #fff; color: var(--s-accent); padding: .38rem .7rem; border-radius: 999px; }
-  .s-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .7rem; }
-  .s-card { display: flex; flex-direction: column; gap: .35rem; }
-  .s-img { border-radius: 8px; flex: 1; min-height: 5.5rem; position: relative; overflow: hidden; }
-  .s-img::after { content: ''; position: absolute; left: 50%; top: 52%; width: 42%; aspect-ratio: 1; transform: translate(-50%,-50%); border-radius: 30% 30% 40% 40%; background: rgba(255,255,255,.22); box-shadow: inset 0 -8px 16px rgba(0,0,0,.12); }
-  .s-card:nth-child(1) .s-img { background: var(--s-p1); } .s-card:nth-child(2) .s-img { background: var(--s-p2); } .s-card:nth-child(3) .s-img { background: var(--s-p3); }
-  .s-name { font-size: .68rem; font-weight: 600; }
-  .s-price { font-size: .66rem; color: var(--s-accent); font-weight: 700; }
-  .machine .store [data-step] { opacity: 0; transform: translateY(10px) scale(.98); filter: blur(4px); transition: opacity .5s ease, transform .5s ease, filter .5s ease; }
-  .machine .store [data-step].in { opacity: 1; transform: none; filter: none; }
-  .scan { position: absolute; left: 0; right: 0; height: 2px; top: 3rem; background: linear-gradient(90deg, transparent, var(--ember), transparent); box-shadow: 0 0 16px var(--ember); opacity: 0; }
-  .scan.run { animation: scan 2.4s ease-in-out; }
-  @keyframes scan { 0% { top: 3rem; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
-
-  .log { z-index: 3; position: absolute; left: -3rem; bottom: -3.2rem; width: 17rem; background: rgba(20,20,27,.92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--line-dark); border-radius: 14px; padding: .9rem 1rem; color: var(--text-dark); box-shadow: 0 30px 60px -20px rgba(0,0,0,.8); font-size: .8rem; }
-  .log-top { display: flex; justify-content: space-between; color: var(--muted-dark); font-size: .72rem; margin-bottom: .55rem; }
-  .log-top b { color: var(--ember-2); font-variant-numeric: tabular-nums; }
-  .log ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .38rem; }
-  .log li { display: flex; align-items: center; gap: .55rem; color: #6e6c7a; transition: color .3s; }
-  .log li::before { content: ''; width: .85rem; height: .85rem; border-radius: 50%; border: 1.5px solid #3a3a46; flex: none; transition: all .3s; }
-  .log li.active { color: #fff; } .log li.active::before { border-color: var(--ember); border-top-color: transparent; animation: spin .8s linear infinite; }
-  .log li.done { color: var(--text-dark); } .log li.done::before { background: var(--live); border-color: var(--live); box-shadow: inset 0 0 0 2.5px var(--ink-2); }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .typing { z-index: 3; position: absolute; left: -1rem; top: 0; max-width: 18rem; background: var(--ink-2); border: 1px solid rgba(255,90,31,.4); color: var(--text-dark); border-radius: 12px 12px 12px 4px; padding: .65rem .85rem; font-size: .8rem; line-height: 1.4; box-shadow: 0 20px 40px -15px rgba(0,0,0,.8); }
-  .typing small { display: block; color: var(--ember-2); font-weight: 600; font-size: .68rem; margin-bottom: .2rem; letter-spacing: .04em; text-transform: uppercase; }
-  .caret { display: inline-block; width: 2px; height: 1em; background: var(--ember); vertical-align: -2px; margin-left: 1px; animation: blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-
-  /* ---------- Proof strip ---------- */
-  .proof { background: var(--ink); border-top: 1px solid var(--line-dark); color: var(--muted-dark); }
-  .proof .wrap { display: grid; grid-template-columns: repeat(5, 1fr); }
-  .proof div { padding: 1.4rem 1rem; border-left: 1px solid var(--line-dark); text-align: center; font-size: .85rem; }
-  .proof div:first-child { border-left: 0; }
-  .proof strong { display: block; color: #fff; font: 700 1.35rem var(--font-display); margin-bottom: .2rem; letter-spacing: -.02em; }
-
-  /* ---------- Sections ---------- */
-  .section { padding: clamp(4.5rem, 9vw, 7.5rem) 0; background: var(--paper); }
+  /* ---------- shared ---------- */
+  .section { padding: clamp(4rem, 8vw, 5.5rem) 0; }
+  .section-white { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .section-dark { background: var(--ink); color: var(--text-dark); }
-  .section-sand { background: var(--mist); }
-  .kicker { font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ember); }
-  .section h2 { margin-top: .8rem; font-size: clamp(2.1rem, 4.4vw, 3.4rem); line-height: 1.02; font-weight: 800; max-width: 46rem; }
-  .intro { margin-top: 1.1rem; font-size: 1.12rem; line-height: 1.6; color: var(--muted); max-width: 40rem; }
+  .kicker { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ember-text); }
+  .section-dark .kicker { color: #fdba74; }
+  .section h2 { margin-top: .6rem; font-size: clamp(1.9rem, 1.4rem + 1.9vw, 2.75rem); line-height: 1.08; font-weight: 800; letter-spacing: -.03em; max-width: 46rem; }
+  .intro { margin-top: 1rem; font-size: 1.05rem; line-height: 1.6; color: var(--muted); max-width: 40rem; }
   .section-dark .intro { color: var(--muted-dark); }
+  .tick { display: flex; gap: .55rem; align-items: center; }
+  .tick svg { flex: none; width: 1rem; height: 1rem; stroke: var(--ember-text); fill: none; stroke-width: 2; }
+  .section-dark .tick svg { stroke: #fdba74; }
 
-  /* pipeline */
-  .pipe { margin: 3.5rem 0 0; padding: 0; position: relative; display: grid; grid-template-columns: repeat(8, 1fr); gap: .8rem; }
-  .pipe::before { content: ''; position: absolute; top: 1.7rem; left: 4%; right: 4%; height: 2px; background: var(--line); }
-  .pipe::after { content: ''; position: absolute; top: 1.7rem; left: 4%; height: 2px; width: 0; background: linear-gradient(90deg, var(--ember), var(--ember-2)); box-shadow: 0 0 12px rgba(255,90,31,.6); transition: width 2.6s cubic-bezier(.6,0,.2,1); }
-  .pipe.go::after { width: 92%; }
-  .pipe li { list-style: none; position: relative; text-align: center; }
-  .pipe .node { position: relative; z-index: 1; margin: 0 auto; width: 3.4rem; height: 3.4rem; border-radius: 14px; background: #fff; border: 1px solid var(--line); display: grid; place-items: center; box-shadow: 0 8px 20px -12px rgba(0,0,0,.25); transition: all .4s; }
-  .pipe .node svg { width: 1.35rem; height: 1.35rem; stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: stroke .4s; }
-  .pipe.go li .node { border-color: rgba(255,90,31,.5); background: #fff4ee; }
-  .pipe.go li .node svg { stroke: var(--ember); }
-  .pipe li:nth-child(2) .node { transition-delay: .3s } .pipe li:nth-child(3) .node { transition-delay: .6s } .pipe li:nth-child(4) .node { transition-delay: .9s }
-  .pipe li:nth-child(5) .node { transition-delay: 1.2s } .pipe li:nth-child(6) .node { transition-delay: 1.5s } .pipe li:nth-child(7) .node { transition-delay: 1.8s } .pipe li:nth-child(8) .node { transition-delay: 2.1s }
-  .pipe li:last-child .node, .pipe.go li:last-child .node { background: var(--ink); border-color: var(--ink); }
-  .pipe li:last-child .node svg, .pipe.go li:last-child .node svg { stroke: var(--live); }
-  .pipe h3 { margin-top: 1rem; font-size: 1rem; font-weight: 700; letter-spacing: -.01em; }
-  .pipe p { margin-top: .35rem; font-size: .84rem; line-height: 1.45; color: var(--muted); }
+  /* ---------- hero ---------- */
+  .hero { padding: clamp(3rem, 7vw, 4.5rem) 0 clamp(3.5rem, 7vw, 5.5rem); }
+  .hero > .wrap { display: flex; flex-wrap: wrap; gap: clamp(2rem, 5vw, 3.5rem); align-items: center; }
+  .hero-copy { flex: 1 1 28rem; min-width: 0; }
+  .eyebrow { display: inline-flex; align-items: center; gap: .6rem; padding: .35rem .9rem .35rem .35rem; border-radius: 999px; background: var(--mist); border: 1px solid var(--line); font-size: .82rem; color: var(--ink-soft); }
+  .eyebrow b { background: var(--ember); color: var(--ink); font-weight: 600; padding: .18rem .55rem; border-radius: 999px; font-size: .75rem; }
+  .hero h1 { margin-top: 1.2rem; font-size: clamp(2.3rem, 1.5rem + 2.6vw, 3.5rem); line-height: 1.04; font-weight: 800; letter-spacing: -.035em; }
+  .hero h1 em { font-style: normal; color: var(--ember-text); }
+  .lede { margin-top: 1.2rem; font-size: 1.05rem; line-height: 1.6; color: var(--muted); max-width: 33rem; }
+  .hero-points { margin: 1.7rem 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; font-size: .9rem; color: var(--ink-soft); }
+  .hero .flash { margin: 1.4rem 0 0; }
 
-  /* designs */
-  .tabs { margin-top: 2.5rem; display: inline-flex; gap: .35rem; padding: .35rem; background: var(--ink-2); border: 1px solid var(--line-dark); border-radius: 999px; }
-  .tab { border: 0; cursor: pointer; background: transparent; color: var(--muted-dark); font: 600 .9rem var(--font-body); padding: .7rem 1.2rem; border-radius: 999px; transition: all .2s; }
-  .tab[aria-selected="true"] { background: #fff; color: var(--ink); }
-  .show { margin-top: 2rem; display: grid; grid-template-columns: 1.6fr 1fr; gap: 2rem; align-items: center; }
-  .show .store { height: 27rem; }
-  .show-copy h3 { font-size: 2rem; font-weight: 800; }
-  .show-copy p { margin-top: 1rem; color: var(--muted-dark); line-height: 1.6; font-size: 1.02rem; }
-  .show-copy ul { margin: 1.4rem 0 0; padding: 0; list-style: none; display: grid; gap: .6rem; }
-  .show-copy li { display: flex; gap: .6rem; align-items: center; color: var(--text-dark); font-size: .95rem; }
-  .show-copy li::before { content: ''; width: .45rem; height: .45rem; border-radius: 50%; background: var(--ember); box-shadow: 0 0 10px var(--ember); }
-  .swatches { display: flex; gap: .45rem; margin-top: 1.5rem; } .swatches span { width: 2.1rem; height: 2.1rem; border-radius: 10px; border: 1px solid var(--line-dark); }
+  /* the start card: two tabs */
+  .start { flex: 1 1 29rem; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: .6rem; box-shadow: 0 40px 80px -40px rgba(249,115,22,.30); scroll-margin-top: 6rem; }
+  .start-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; background: #fbefe3; border-radius: 16px; padding: .35rem; }
+  .start-tab { text-align: left; cursor: pointer; border: 0; border-radius: 12px; padding: .7rem .9rem; min-height: 2.75rem; font: inherit; line-height: 1.3; background: transparent; color: var(--ink-soft); transition: background .15s; }
+  .start-tab b { display: block; font-weight: 600; font-size: .94rem; }
+  .start-tab span { display: block; margin-top: .1rem; font-size: .78rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .start-tab:hover { background: rgba(255,255,255,.6); }
+  .start-tab[aria-selected="true"] { background: var(--ember); color: var(--ink); }
+  .start-panel { padding: 1.2rem 1rem 1rem; }
+  .start-panel[hidden] { display: none; }
+  .field-label { display: block; font-size: .82rem; color: var(--muted); margin-bottom: .5rem; }
+  .field-row { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .field-row input[type=text] { flex: 1 1 15rem; min-width: 0; background: #fff8f1; color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; padding: .85rem .9rem; font: inherit; font-size: .95rem; }
+  .field-row input[type=text]:focus { border-color: var(--ember-text); outline: none; box-shadow: 0 0 0 3px rgba(249,115,22,.18); }
+  .field-row .button { padding: .85rem 1.2rem; }
+  .field-note { margin-top: .6rem; font-size: .78rem; color: var(--dim); }
+  .rights { margin-top: .8rem; display: flex; gap: .55rem; align-items: flex-start; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+  .rights input { margin-top: .15rem; width: 1rem; height: 1rem; accent-color: var(--ember-text); flex: none; }
 
-  /* features */
-  .bento { margin-top: 3.2rem; display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; }
-  .cell { background: #fff; border: 1px solid var(--line); border-radius: 22px; padding: 1.7rem; position: relative; overflow: hidden; transition: transform .25s, box-shadow .25s; }
-  .cell:hover { transform: translateY(-3px); box-shadow: 0 24px 50px -28px rgba(0,0,0,.25); }
-  .cell h3 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.015em; }
-  .cell p { margin-top: .55rem; color: var(--muted); line-height: 1.55; font-size: .95rem; }
-  .ico { width: 2.6rem; height: 2.6rem; border-radius: 12px; background: #fff1ea; display: grid; place-items: center; margin-bottom: 1.2rem; }
-  .ico svg { width: 1.25rem; height: 1.25rem; stroke: var(--ember); fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  .c-wide { grid-column: span 3; } .c-third { grid-column: span 2; }
-  .c-dark { background: var(--ink); border-color: var(--ink); color: var(--text-dark); }
-  .c-dark p { color: var(--muted-dark); } .c-dark .ico { background: rgba(255,90,31,.15); }
-  .pills { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1.2rem; }
-  .pills span { font-size: .78rem; font-weight: 600; padding: .45rem .75rem; border-radius: 999px; background: var(--mist); color: var(--ink); }
-  .chat { margin-top: 1.2rem; display: grid; gap: .5rem; }
-  .chat div { font-size: .82rem; padding: .6rem .8rem; border-radius: 12px; max-width: 85%; }
-  .chat .me { justify-self: end; background: linear-gradient(135deg, var(--ember), var(--ember-2)); color: #fff; border-bottom-right-radius: 4px; }
-  .chat .ai { background: rgba(255,255,255,.07); color: var(--text-dark); border-bottom-left-radius: 4px; }
-  .domain { margin-top: 1.2rem; display: flex; align-items: center; gap: .6rem; font-size: .85rem; flex-wrap: wrap; }
-  .domain code { font-family: var(--font-body); background: var(--mist); padding: .45rem .7rem; border-radius: 8px; }
-  .domain .arrow { color: var(--ember); font-weight: 700; }
-  .domain .ok { color: #148a4e; font-weight: 600; }
+  .build-demo { margin-top: 1.1rem; display: flex; gap: .85rem; flex-wrap: wrap; }
+  .progress { flex: 1 1 12rem; background: #fff8f1; border: 1px solid var(--line); border-radius: 14px; padding: .85rem 1rem; }
+  .progress p { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-bottom: .6rem; }
+  .progress ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; font-size: .84rem; }
+  .progress li { display: flex; gap: .55rem; align-items: center; color: var(--dim); transition: color .3s; }
+  .progress li::before { content: ''; flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid #e5d3c2; transition: all .3s; }
+  .progress li.active { color: var(--ink); }
+  .progress li.active::before { border-color: var(--ember-text); border-top-color: transparent; animation: spin .8s linear infinite; }
+  .progress li.done { color: var(--ink); }
+  .progress li.done::before { background: var(--live); border-color: var(--live); }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* pricing */
-  .trial { margin-top: 2.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; background: var(--ink); color: var(--text-dark); border-radius: 22px; padding: 1.6rem 1.9rem; position: relative; overflow: hidden; }
-  .trial::after { content: ''; position: absolute; right: -6rem; top: -6rem; width: 18rem; height: 18rem; background: radial-gradient(circle, rgba(255,90,31,.45), transparent 65%); }
-  .trial > * { position: relative; z-index: 1; }
-  .trial strong { font: 800 1.6rem var(--font-display); letter-spacing: -.02em; }
-  .trial p { color: var(--muted-dark); margin-top: .3rem; }
-  .pricing-bar { margin-top: 2rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  .mini { flex: 1 1 10.5rem; border-radius: 14px; overflow: hidden; background: var(--s-bg); color: var(--s-ink); border: 1px solid var(--line); transition: background .4s; }
+  .mini-url { padding: .45rem .6rem; font-size: .66rem; background: rgba(0,0,0,.06); color: var(--s-ink); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-hero { margin: .55rem; min-height: 4.4rem; border-radius: 8px; background: var(--s-hero); color: #fff; padding: .55rem .6rem; font: 600 .8rem/1.2 var(--s-font); display: flex; align-items: flex-end; }
+  .mini-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; padding: 0 .55rem .55rem; }
+  .mini-grid span { height: 2.3rem; border-radius: 6px; }
+  .mini-grid span:nth-child(1) { background: var(--s-p1); } .mini-grid span:nth-child(2) { background: var(--s-p2); } .mini-grid span:nth-child(3) { background: var(--s-p3); }
+  .try { margin-top: .9rem; font-size: .8rem; color: var(--dim); display: flex; flex-wrap: wrap; gap: .35rem .5rem; align-items: center; }
+  .try button { border: 0; background: none; padding: .2rem 0; font: 500 .8rem var(--font-body); color: var(--ember-text); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+  .try button:hover, .try button[aria-pressed="true"] { text-decoration-color: currentColor; }
+
+  .move-points { margin-top: 1.1rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .move-points div { background: #fff8f1; border: 1px solid var(--line); border-radius: 14px; padding: .8rem .9rem; }
+  .move-points b { display: block; font-family: var(--font-display); font-size: .98rem; }
+  .move-points span { display: block; margin-top: .25rem; font-size: .8rem; line-height: 1.45; color: var(--muted); }
+
+  /* ---------- examples ---------- */
+  .examples-head { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; }
+  .examples-head > p { max-width: 24rem; color: var(--muted); font-size: .95rem; line-height: 1.6; }
+  .examples { margin-top: 2.2rem; display: flex; flex-wrap: wrap; gap: 1.2rem; }
+  .example { flex: 1 1 18rem; min-width: 0; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--paper); }
+  .example-top { height: 12rem; padding: 1.3rem; display: flex; flex-direction: column; justify-content: space-between; background: var(--s-hero); color: #fff; }
+  .example-top small { font-size: .7rem; opacity: .85; }
+  .example-top strong { font: 500 1.45rem/1.15 var(--s-font); max-width: 15rem; }
+  .example-body { padding: 1rem 1.1rem 1.15rem; }
+  .example-body span { font-size: .8rem; color: var(--dim); }
+  .example-body p { margin-top: .25rem; font-weight: 500; line-height: 1.45; }
+
+  /* ---------- how ---------- */
+  .steps { margin: 2.4rem 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 1.2rem; }
+  .steps li { flex: 1 1 17rem; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 1.7rem; }
+  .step-no { display: inline-block; font: 800 .9rem var(--font-display); background: var(--mist); color: var(--ink); border-radius: 10px; padding: .35rem .65rem; }
+  .steps li:first-child .step-no { background: var(--ember); }
+  .steps h3 { margin-top: 1.2rem; font-size: 1.35rem; }
+  .steps p { margin-top: .6rem; color: var(--muted); line-height: 1.6; font-size: .95rem; }
+
+  /* ---------- move ---------- */
+  .move > .wrap { display: flex; flex-wrap: wrap; gap: clamp(2rem, 5vw, 3.5rem); align-items: center; }
+  .move-copy { flex: 1 1 26rem; min-width: 0; }
+  .move-copy ul { margin: 1.6rem 0 0; padding: 0; list-style: none; display: grid; gap: .75rem; font-size: .95rem; }
+  .move-copy .button { margin-top: 1.9rem; }
+  .compare-box { flex: 1 1 28rem; min-width: 0; background: var(--ink-2); border: 1px solid var(--ink-3); border-radius: 22px; padding: 1.1rem; }
+  .compare-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .compare-sides p { font-size: .75rem; color: var(--muted-dark); margin-bottom: .45rem; }
+  .shot { height: 13.5rem; border-radius: 12px; background: #f4efe9; padding: .75rem; display: grid; grid-template-rows: 3.8rem auto 1fr; gap: .5rem; }
+  .shot-copy { outline: 2px solid var(--live); }
+  .shot i { display: block; border-radius: 6px; }
+  .shot .s1 { background: #7a4b2b; }
+  .shot .s2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  .shot .s2 i { height: 3.4rem; } .shot .s2 i:nth-child(1) { background: #d3b08c; } .shot .s2 i:nth-child(2) { background: #a97a55; } .shot .s2 i:nth-child(3) { background: #e2cbb0; }
+  .shot .s3 { background: #e8ded3; }
+  .badges { margin-top: .9rem; display: flex; flex-wrap: wrap; gap: .45rem; font-size: .8rem; }
+  .badges span { border: 1px solid var(--ink-3); border-radius: 999px; padding: .4rem .75rem; }
+  .badges b { color: #6ee7a8; font-weight: 600; }
+
+  /* ---------- designs ---------- */
+  .families { margin-top: 2.4rem; display: flex; flex-wrap: wrap; gap: 1.2rem; }
+  .family { flex: 1 1 18rem; min-width: 0; }
+  .family-art { height: 14rem; border-radius: 18px; padding: 1.4rem; display: flex; align-items: flex-end; background: var(--s-hero); color: #fff; font: 500 1.6rem/1.12 var(--s-font); }
+  .family h3 { margin-top: 1rem; font-size: 1.2rem; }
+  .family p { margin-top: .35rem; color: var(--muted); font-size: .92rem; }
+
+  /* ---------- features ---------- */
+  .features { margin-top: 2.4rem; display: flex; flex-wrap: wrap; gap: 1.1rem; }
+  .feature { flex: 1 1 16.5rem; min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 1.5rem; }
+  .feature h3 { font-size: 1.15rem; }
+  .feature p { margin-top: .5rem; color: var(--muted); line-height: 1.6; font-size: .92rem; }
+  .feature-chat { flex: 2 1 32rem; background: var(--ink); border-color: var(--ink); color: var(--text-dark); }
+  .feature-chat h3 { font-size: 1.35rem; }
+  .feature-chat p { color: var(--muted-dark); }
+  .chat { margin-top: 1.1rem; display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; font-size: .86rem; }
+  .chat .me { align-self: flex-end; background: var(--ember); color: var(--ink); border-radius: 14px 14px 4px 14px; padding: .55rem .8rem; }
+  .chat .ai { background: var(--ink-2); border: 1px solid var(--ink-3); border-radius: 14px 14px 14px 4px; padding: .55rem .8rem; }
+  .pills { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .9rem; }
+  .pills span { font-size: .75rem; font-weight: 600; padding: .35rem .65rem; border-radius: 999px; background: var(--mist); }
+
+  /* ---------- pricing ---------- */
+  .pricing-bar { margin-top: 1.8rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   .pricing-note { color: var(--muted); font-size: .9rem; }
   .currency { display: inline-flex; gap: .25rem; padding: .3rem; background: #fff; border: 1px solid var(--line); border-radius: 999px; }
-  .currency button { border: 0; cursor: pointer; background: transparent; font: 600 .85rem var(--font-body); padding: .5rem .9rem; border-radius: 999px; color: var(--muted); }
+  .currency button { border: 0; cursor: pointer; background: transparent; font: 600 .85rem var(--font-body); padding: .5rem .9rem; border-radius: 999px; color: var(--muted); min-height: 2.2rem; }
   .currency button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-  .plans { margin-top: 1.4rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
-  .plan { background: #fff; border: 1px solid var(--line); border-radius: 22px; padding: 1.7rem; display: flex; flex-direction: column; position: relative; }
-  .plan-popular { border: 2px solid var(--ember); box-shadow: 0 30px 60px -30px rgba(255,90,31,.45); }
-  .plan-badge { position: absolute; top: -.8rem; left: 1.5rem; background: linear-gradient(135deg, var(--ember), var(--ember-2)); color: #fff; font-size: .72rem; font-weight: 700; padding: .32rem .7rem; border-radius: 999px; }
-  .plan h3 { font-size: 1.3rem; font-weight: 700; }
-  .plan-for { color: var(--muted); font-size: .88rem; margin-top: .3rem; }
-  .plan-trial { margin-top: 1.2rem; font-size: .8rem; color: var(--ember); font-weight: 600; }
-  .plan-price, .plan-contact { margin-top: .2rem; font: 800 2.1rem var(--font-display); letter-spacing: -.03em; }
-  .plan-price small { font: 500 .85rem var(--font-body); color: var(--muted); letter-spacing: 0; }
-  .plan-monthly { font-size: .82rem; color: var(--muted); margin-top: .2rem; }
-  .plan ul { list-style: none; padding: 0; margin: 1.3rem 0 1.6rem; display: grid; gap: .6rem; font-size: .9rem; flex: 1; align-content: start; }
-  .plan li { display: flex; gap: .55rem; line-height: 1.4; } .plan li::before { content: '✓'; color: var(--ember); font-weight: 700; }
+  .plans { margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: 1.1rem; }
+  .plan { flex: 1 1 15rem; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 1.6rem; display: flex; flex-direction: column; position: relative; }
+  .plan-popular { border: 2px solid var(--ember); }
+  .plan-contact-card { background: var(--mist); }
+  .plan-badge { position: absolute; top: -.8rem; left: 1.4rem; background: var(--ember); color: var(--ink); font-size: .72rem; font-weight: 600; padding: .28rem .65rem; border-radius: 999px; }
+  .plan h3 { font-size: 1.25rem; }
+  .plan-for { color: var(--muted); font-size: .88rem; margin-top: .3rem; min-height: 2.6em; }
+  .plan-trial { margin-top: 1rem; font-size: .8rem; color: var(--ember-text); font-weight: 600; min-height: 1.3em; }
+  .plan-price, .plan-contact { margin-top: .15rem; font: 800 2rem var(--font-display); letter-spacing: -.03em; }
+  .plan-price small { font: 500 .85rem var(--font-body); color: var(--dim); letter-spacing: 0; }
+  .plan-monthly { font-size: .82rem; color: var(--dim); margin-top: .15rem; }
+  .plan ul { list-style: none; padding: 0; margin: 1.2rem 0 1.5rem; display: grid; gap: .55rem; font-size: .9rem; flex: 1; align-content: start; }
+  .plan li { display: flex; gap: .5rem; line-height: 1.4; }
+  .plan li::before { content: '✓'; color: var(--ember-text); font-weight: 700; }
+  .plan .button { width: 100%; }
 
-  .compare-wrap { margin-top: 3rem; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 22px; }
+  .more { margin-top: 2rem; }
+  .more > summary { cursor: pointer; list-style: none; display: inline-flex; gap: .5rem; align-items: center; font-weight: 600; color: var(--ember-text); padding: .4rem 0; }
+  .more > summary::-webkit-details-marker { display: none; }
+  .more > summary::after { content: '→'; transition: transform .2s; }
+  .more[open] > summary::after { transform: rotate(90deg); }
+  .compare-wrap { margin-top: 1.2rem; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 20px; }
   .compare { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 40rem; }
-  .compare caption { text-align: left; padding: 1.4rem 1.5rem .4rem; font: 700 1.25rem var(--font-display); letter-spacing: -.015em; }
-  .compare th, .compare td { padding: .85rem 1.5rem; text-align: left; border-bottom: 1px solid var(--line); }
-  .compare thead th { font-weight: 700; color: var(--ink); }
+  .compare th, .compare td { padding: .8rem 1.4rem; text-align: left; border-bottom: 1px solid var(--line); }
+  .compare thead th { font-weight: 700; }
   .compare tbody th { font-weight: 500; color: var(--muted); }
   .compare tr:last-child th, .compare tr:last-child td { border-bottom: 0; }
   .compare .yes { display: inline-block; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--ember); position: relative; }
-  .compare .yes::after { content: ''; position: absolute; left: .38rem; top: .2rem; width: .3rem; height: .55rem; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-
-  .free-all { margin-top: 3rem; }
-  .free-all h3 { font-size: 1.6rem; font-weight: 800; }
-  .free-all > p { margin-top: .4rem; color: var(--muted); }
-  .free-grid { margin-top: 1.5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
-  .free-grid section { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 1.3rem 1.4rem; }
-  .free-grid h4 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; }
-  .free-grid ul { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .5rem; font-size: .88rem; color: var(--muted); }
+  .compare .yes::after { content: ''; position: absolute; left: .38rem; top: .2rem; width: .3rem; height: .55rem; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .free-grid { margin-top: 1.2rem; display: flex; flex-wrap: wrap; gap: 1rem; }
+  .free-grid section { flex: 1 1 13rem; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 1.2rem 1.3rem; }
+  .free-grid h4 { font-size: 1rem; }
+  .free-grid ul { list-style: none; padding: 0; margin: .7rem 0 0; display: grid; gap: .45rem; font-size: .86rem; color: var(--muted); }
   .free-grid li { position: relative; padding-left: 1rem; line-height: 1.45; }
   .free-grid li::before { content: ''; position: absolute; left: 0; top: .5rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--ember); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* faq */
-  .faq { margin-top: 2.5rem; display: grid; gap: .7rem; max-width: 52rem; }
-  .faq details { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 1.15rem 1.4rem; }
+  /* ---------- faq ---------- */
+  .faq { margin-top: 2rem; max-width: 50rem; border-top: 1px solid var(--line); }
+  .faq details { border-bottom: 1px solid var(--line); padding: 1.15rem 0; }
   .faq summary { cursor: pointer; font-weight: 600; font-size: 1.02rem; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
   .faq summary::-webkit-details-marker { display: none; }
-  .faq summary::after { content: '+'; color: var(--ember); font-size: 1.3rem; line-height: 1; transition: transform .2s; }
+  .faq summary::after { content: '+'; color: var(--ember-text); font-size: 1.35rem; line-height: 1; transition: transform .2s; }
   .faq details[open] summary::after { transform: rotate(45deg); }
-  .faq details p { margin-top: .8rem; color: var(--muted); line-height: 1.6; }
+  .faq details p { margin-top: .75rem; color: var(--muted); line-height: 1.65; }
 
-  /* closing */
-  .closing { position: relative; overflow: hidden; text-align: center; }
-  .closing .glow { left: 50%; right: auto; top: 30%; margin-left: -23rem; }
-  .closing .wrap { position: relative; }
-  .closing h2 { margin-left: auto; margin-right: auto; }
+  /* ---------- closing ---------- */
+  .closing { background: var(--mist); border-top: 1px solid var(--line); text-align: center; }
+  .closing h2 { margin-left: auto; margin-right: auto; font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.4rem); }
   .closing .intro { margin-left: auto; margin-right: auto; }
-  .closing .button { margin-top: 2.2rem; padding: 1.1rem 1.7rem; font-size: 1rem; }
+  .closing-actions { margin-top: 2rem; display: flex; gap: .75rem; justify-content: center; flex-wrap: wrap; }
 
   /* reveal on scroll */
-  .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity .8s ease, transform .8s ease; }
+  .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
   .js .reveal.seen { opacity: 1; transform: none; }
-
-  @media (max-width: 1000px) {
-    .hero > .wrap, .show { grid-template-columns: 1fr; }
-    .machine { margin: 1.5rem 1.5rem 2.5rem; }
-    .pipe { grid-template-columns: repeat(4, 1fr); row-gap: 2rem; } .pipe::before, .pipe::after { display: none; }
-    .plans { grid-template-columns: repeat(2, 1fr); }
-    .c-wide, .c-third { grid-column: span 3; }
-  }
-  @media (max-width: 640px) {
-    .proof .wrap { grid-template-columns: repeat(2, 1fr); } .proof div:nth-child(odd) { border-left: 0; } .proof div:last-child { grid-column: span 2; }
-    .pipe { grid-template-columns: repeat(2, 1fr); }
-    .plans { grid-template-columns: 1fr; }
-    .bento { grid-template-columns: 1fr; } .c-wide, .c-third { grid-column: auto; }
-    .machine { margin: 1.5rem .2rem 3.5rem; }
-    .log { left: .5rem; bottom: -3rem; width: 14.5rem; } .typing { left: .3rem; }
-    .s-grid { grid-template-columns: repeat(2, 1fr); } .s-card:nth-child(3) { display: none; }
-    .tabs { display: flex; flex-wrap: wrap; border-radius: 18px; }
-    .prompt-row { flex-direction: column; align-items: stretch; } .prompt-row .button { width: 100%; }
-  }
   @media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; transform: none; } }
+
+  @media (max-width: 520px) {
+    .move-points, .compare-sides { grid-template-columns: 1fr; }
+    .shot { height: 10rem; }
+    .field-row .button { width: 100%; }
+  }
 </style>
 <% end %>
 
 <!-- ============ HERO ============ -->
 <section class="hero" id="build" aria-labelledby="hero-title">
-  <div class="glow" aria-hidden="true"></div>
   <div class="wrap">
-    <div>
-      <span class="eyebrow"><b>New</b> AI that builds complete online stores</span>
-      <h1 id="hero-title">Describe it.<br><em>Tellora builds&nbsp;it.</em></h1>
-      <p class="lede">One sentence in, a live store out. Tellora writes, designs, stocks and launches your online store in about a minute, with payments, SSL and your own domain ready.</p>
-
+    <div class="hero-copy">
+      <span class="eyebrow"><b>AI</b> The online store builder that does the work for you</span>
+      <h1 id="hero-title">Your online store,<br>built by AI.<br><em>Start new, or bring yours.</em></h1>
+      <p class="lede">Write one sentence about your business, or paste the address of the store you already have. <%= platform_name %> designs it, adds your products, and switches on payments, shipping and your own domain.</p>
+      <ul class="hero-points">
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Live in minutes</li>
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>No coding</li>
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Any language</li>
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>0% <%= platform_name %> commission</li>
+      </ul>
       <% if flash[:alert] %><p class="flash" role="alert"><%= flash[:alert] %></p><% end %>
-
-      <%= form_with url: platform_start_path, method: :post, id: 'build-form', class: 'prompt', data: { turbo: false } do %>
-        <label for="prompt">What does your business sell?</label>
-        <textarea id="prompt" name="prompt" maxlength="500" required
-                  placeholder="Handmade leather bags from Florence, for people who travel light"><%= @prompt %></textarea>
-        <div class="prompt-row">
-          <span>Any language · Change anything later by chatting</span>
-          <button type="submit" class="button">Build my store →</button>
-        </div>
-      <% end %>
-      <ul class="chips" id="chips" aria-label="Example businesses"></ul>
     </div>
 
-    <div class="machine" role="img" aria-label="Animation: Tellora building an example store">
-      <div class="typing" aria-hidden="true"><small>You type</small><span id="type-text"></span><span class="caret"></span></div>
-      <div class="browser" aria-hidden="true">
-        <div class="bbar">
-          <div class="dots"><span></span><span></span><span></span></div>
-          <div class="url" id="m-url"><i class="lock"></i><span id="m-host">building…</span></div>
-          <span class="live-badge" id="m-live">● LIVE</span>
-        </div>
-        <div class="store" id="m-store">
-          <div class="s-head" data-step="1"><span class="s-logo" id="m-logo"></span><span class="s-nav"><span>Shop</span><span>Story</span><span>Cart (0)</span></span></div>
-          <div class="s-hero" data-step="2"><h4 id="m-tag"></h4><span>Shop the collection</span></div>
-          <div class="s-grid" id="m-grid"></div>
-        </div>
-        <div class="scan" id="m-scan"></div>
+    <div class="start" id="move-store">
+      <div class="start-tabs" role="tablist" aria-label="How do you want to start?">
+        <button type="button" class="start-tab" role="tab" id="tab-new" aria-controls="panel-new" aria-selected="true" data-start-tab="new">
+          <b>Start a new store</b><span>From one sentence</span>
+        </button>
+        <button type="button" class="start-tab" role="tab" id="tab-move" aria-controls="panel-move" aria-selected="false" tabindex="-1" data-start-tab="move">
+          <b>Move my store</b><span>Shopify, WooCommerce or any site</span>
+        </button>
       </div>
-      <div class="log" aria-hidden="true">
-        <div class="log-top"><span>Tellora is building</span><b id="m-time">0.0s</b></div>
-        <ol id="m-log">
-          <li>Writing your brand story</li>
-          <li>Designing the storefront</li>
-          <li>Adding products and prices</li>
-          <li>Finding product photos</li>
-          <li>Turning on payments and SSL</li>
-        </ol>
+
+      <div class="start-panel" role="tabpanel" id="panel-new" aria-labelledby="tab-new">
+        <%= form_with url: platform_start_path, method: :post, id: 'build-form', data: { turbo: false } do %>
+          <label class="field-label" for="prompt">What do you sell?</label>
+          <div class="field-row">
+            <input type="text" id="prompt" name="prompt" maxlength="500" required autocomplete="off"
+                   placeholder="Handmade leather bags from Kanpur" value="<%= @prompt %>">
+            <button type="submit" class="button">Build my store →</button>
+          </div>
+          <p class="field-note">Any language. Change anything later by chatting.</p>
+        <% end %>
+
+        <div class="build-demo" aria-hidden="true">
+          <div class="progress">
+            <p><%= platform_name %> is building</p>
+            <ol id="demo-log">
+              <li>Brand story and product texts</li>
+              <li>Design, colours and fonts</li>
+              <li>Products, prices and photos</li>
+              <li>Payments, shipping and SSL</li>
+            </ol>
+          </div>
+          <div class="mini" id="demo-store">
+            <div class="mini-url" id="demo-host"></div>
+            <div class="mini-hero" id="demo-tag"></div>
+            <div class="mini-grid"><span></span><span></span><span></span></div>
+          </div>
+        </div>
+        <div class="try" id="try"><span>Try:</span></div>
+      </div>
+
+      <div class="start-panel" role="tabpanel" id="panel-move" aria-labelledby="tab-move" hidden>
+        <%= form_with url: platform_import_copy_path, method: :post, id: 'move-form', data: { turbo: false } do %>
+          <label class="field-label" for="move-address">Your current store's web address</label>
+          <div class="field-row">
+            <input type="text" id="move-address" name="address" required inputmode="url" autocomplete="url"
+                   autocapitalize="off" spellcheck="false" placeholder="yourstore.com">
+            <button type="submit" class="button">Copy my store →</button>
+          </div>
+          <label class="rights">
+            <input type="checkbox" name="rights" value="1" required>
+            <span>This is my store, or I have the right to use its design and content.</span>
+          </label>
+        <% end %>
+        <div class="move-points">
+          <div><b>Same design</b><span>Checked pixel by pixel on computer, tablet and phone.</span></div>
+          <div><b>All your products</b><span>Prices, sizes, colours, categories and photos.</span></div>
+          <div><b>Google ranking kept</b><span>Old product and category links keep working.</span></div>
+          <div><b>Compare first</b><span>Your store and the copy side by side, before you sign up.</span></div>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<section class="proof" aria-label="Tellora at a glance">
+<!-- ============ EXAMPLES ============ -->
+<section class="section section-white" aria-labelledby="examples-title">
   <div class="wrap">
-    <div><strong>~60 sec</strong>idea to live store</div>
-    <div><strong><%= TelloraPlans.trial_months %> months</strong>free, every feature</div>
-    <div><strong>0%</strong>fees on your sales</div>
-    <div><strong>Free SSL</strong>on your own domain</div>
-    <div><strong>Any language</strong>sell anywhere</div>
+    <div class="examples-head">
+      <div>
+        <p class="kicker reveal">Examples</p>
+        <h2 class="reveal" id="examples-title">One sentence in. A real store out.</h2>
+      </div>
+      <p class="reveal">Each example shows the kind of store <%= platform_name %> writes, designs and stocks from the sentence under it.</p>
+    </div>
+    <div class="examples" id="examples"></div>
   </div>
 </section>
 
@@ -296,118 +303,84 @@
 <section class="section" id="how" aria-labelledby="how-title">
   <div class="wrap">
     <p class="kicker reveal">How it works</p>
-    <h2 class="reveal" id="how-title">One sentence starts the machine. A live store comes out the other end.</h2>
-    <p class="intro reveal">Every step between an idea and a customer's order runs in one place, automatically. You only write the first line.</p>
-    <ol class="pipe" id="pipe">
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg></div><h3>Describe</h3><p>One sentence about what you sell.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 10h14M5 15h9"/></svg></div><h3>Copy</h3><p>Brand story, headlines and product text.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 000 16"/></svg></div><h3>Design</h3><p>A premium style that fits your brand.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/></svg></div><h3>Products</h3><p>Starter catalogue with prices.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg></div><h3>Photos</h3><p>Matching images for every section.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg></div><h3>Payments</h3><p>Indian and global gateways, 0% fees.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div><h3>Domain</h3><p>Your own domain with free SSL.</p></li>
-      <li><div class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></div><h3>Live</h3><p>Open for orders, on any device.</p></li>
+    <h2 class="reveal" id="how-title">Three steps. You only do the first.</h2>
+    <ol class="steps">
+      <li class="reveal"><span class="step-no">1</span><h3>Describe or paste</h3><p>One sentence about what you sell, in any language. Or the address of the store you already have.</p></li>
+      <li class="reveal"><span class="step-no">2</span><h3><%= platform_name %> builds it</h3><p>Brand story, design, products with photos and prices, payments, shipping, SSL and your web address.</p></li>
+      <li class="reveal"><span class="step-no">3</span><h3>Change it by chatting, then sell</h3><p>"Warmer colours." "Add a sale banner." Ask in plain words, then share your link with customers.</p></li>
     </ol>
   </div>
 </section>
 
-<!-- ============ DESIGNS ============ -->
-<section class="section section-dark" id="designs" aria-labelledby="designs-title">
+<!-- ============ MOVE ============ -->
+<section class="section section-dark move" id="move" aria-labelledby="move-title">
   <div class="wrap">
-    <p class="kicker reveal">Designs</p>
-    <h2 class="reveal" id="designs-title">Designed like a top agency would. Switched in one click.</h2>
-    <p class="intro reveal">Every store starts from a hand-crafted design family. Tellora fills it with your own words, products and photos, and you can switch the whole look any time.</p>
-    <div class="tabs" role="tablist" id="tabs" aria-label="Design families"></div>
-    <div class="show">
-      <div class="browser" aria-hidden="true">
-        <div class="bbar"><div class="dots"><span></span><span></span><span></span></div><div class="url secure"><i class="lock"></i><span id="sh-host"></span></div></div>
-        <div class="store" id="sh-store">
-          <div class="s-head"><span class="s-logo" id="sh-logo"></span><span class="s-nav"><span>Shop</span><span>Story</span><span>Cart (0)</span></span></div>
-          <div class="s-hero"><h4 id="sh-tag"></h4><span>Shop the collection</span></div>
-          <div class="s-grid" id="sh-grid"></div>
-        </div>
+    <div class="move-copy">
+      <p class="kicker reveal">Already selling online?</p>
+      <h2 class="reveal" id="move-title">Move your store in one step. Keep everything.</h2>
+      <p class="intro reveal">Paste your store's address. <%= platform_name %> copies your design exactly, brings every product, and keeps your old links working, so customers and Google find you as before.</p>
+      <ul>
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Shopify, WooCommerce or any website</li>
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Every difference found and named before you decide</li>
+        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Compare side by side before you sign up</li>
+      </ul>
+      <a class="button" href="#move-store" data-open-move>Move my store →</a>
+    </div>
+    <div class="compare-box reveal" aria-hidden="true">
+      <div class="compare-sides">
+        <div><p>Your store today</p><div class="shot"><i class="s1"></i><div class="s2"><i></i><i></i><i></i></div><i class="s3"></i></div></div>
+        <div><p>On <%= platform_name %></p><div class="shot shot-copy"><i class="s1"></i><div class="s2"><i></i><i></i><i></i></div><i class="s3"></i></div></div>
       </div>
-      <div class="show-copy" aria-live="polite">
-        <h3 id="sh-name"></h3>
-        <p id="sh-desc"></p>
-        <ul id="sh-fits"></ul>
-        <div class="swatches" id="sh-sw" aria-hidden="true"></div>
-      </div>
+      <div class="badges"><span>Computer · <b>checked</b></span><span>Tablet · <b>checked</b></span><span>Phone · <b>checked</b></span></div>
     </div>
   </div>
 </section>
 
+<!-- ============ DESIGNS ============ -->
+<section class="section" id="designs" aria-labelledby="designs-title">
+  <div class="wrap">
+    <p class="kicker reveal">Designs</p>
+    <h2 class="reveal" id="designs-title">Looks like a top agency made it. Switch the whole look in one click.</h2>
+    <div class="families" id="families"></div>
+  </div>
+</section>
+
 <!-- ============ FEATURES ============ -->
-<section class="section" id="features" aria-labelledby="features-title">
+<section class="section section-white" id="features" aria-labelledby="features-title">
   <div class="wrap">
     <p class="kicker reveal">Everything included</p>
     <h2 class="reveal" id="features-title">A complete business, not just a website.</h2>
-    <p class="intro reveal">Payments, shipping, SEO, domains and an admin to run it all. Included from the first minute.</p>
-    <div class="bento">
-      <div class="cell c-wide c-dark reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg></div>
+    <div class="features">
+      <div class="feature feature-chat reveal">
         <h3>Change anything by chatting</h3>
-        <p>No editors to learn. Tell Tellora what you want and the store updates.</p>
+        <p>No editors to learn. Tell <%= platform_name %> what you want and the store updates.</p>
         <div class="chat" aria-hidden="true">
-          <div class="me">Make the homepage feel more luxurious</div>
-          <div class="ai">Done. Switched to Editorial Luxury and rewrote your headline.</div>
+          <span class="me">Make the home page feel more luxurious</span>
+          <span class="ai">Done. Switched to Editorial Luxury and rewrote your headline.</span>
         </div>
       </div>
-      <div class="cell c-wide reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/></svg></div>
-        <h3>Every payment gateway, 0% fees</h3>
-        <p>Indian and international gateways are included on every plan. Tellora never takes a cut of your sales.</p>
-        <div class="pills"><span>Razorpay</span><span>Cashfree</span><span>CCAvenue</span><span>UPI</span><span>Cards</span><span>Net banking</span><span>Stripe</span><span>PayPal</span></div>
+      <div class="feature reveal">
+        <h3>Every payment method</h3>
+        <p>0% <%= platform_name %> commission. You pay only your payment provider's standard fee.</p>
+        <div class="pills"><span>Razorpay</span><span>Cashfree</span><span>CCAvenue</span><span>UPI</span><span>Stripe</span><span>PayPal</span></div>
       </div>
-      <div class="cell c-third reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div>
-        <h3>Your own domain</h3>
-        <p>Add two DNS records. Tellora checks them and secures your domain with free SSL.</p>
-        <div class="domain" aria-hidden="true"><code>mybrand.com</code><span class="arrow">→</span><span class="ok">● Connected</span></div>
-      </div>
-      <div class="cell c-third reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg></div>
-        <h3>SEO built in</h3>
-        <p>Search-ready titles and descriptions, clean web addresses and fast pages for every store.</p>
-      </div>
-      <div class="cell c-third reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg></div>
-        <h3>Shipping to the door</h3>
-        <p>Shiprocket for India, shipping zones and rates, invoices and packing slips.</p>
-      </div>
-      <div class="cell c-third reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></div>
-        <h3>A real admin</h3>
-        <p>Orders, products, stock, customers, promotions and staff in one dashboard.</p>
-      </div>
-      <div class="cell c-third reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg></div>
-        <h3>Any language, any currency</h3>
-        <p>Describe your business in the language you think in, and sell in your customers' currency.</p>
-      </div>
-      <div class="cell c-third reveal">
-        <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
-        <h3>Private by design</h3>
-        <p>Every store has its own separate database. Your data is never mixed with anyone else's.</p>
-      </div>
+      <div class="feature reveal"><h3>Shipping to the door</h3><p>Shiprocket rates at checkout, shipping zones, invoices and packing slips.</p></div>
+      <div class="feature reveal"><h3>Your own domain, free SSL</h3><p>Add two DNS records. <%= platform_name %> checks them and secures your site.</p></div>
+      <div class="feature reveal"><h3>SEO built in</h3><p>Search-ready titles and descriptions, clean web addresses and fast pages.</p></div>
+      <div class="feature reveal"><h3>Private by design</h3><p>Every store has its own separate database. Your data is never mixed with anyone else's.</p></div>
     </div>
   </div>
 </section>
 
 <!-- ============ PRICING ============ -->
-<section class="section section-sand" id="pricing" aria-labelledby="pricing-title">
+<section class="section" id="pricing" aria-labelledby="pricing-title">
   <div class="wrap">
     <p class="kicker reveal">Pricing</p>
-    <h2 class="reveal" id="pricing-title"><%= TelloraPlans.trial_months %> months free. Every feature.</h2>
-    <p class="intro reveal">Build your store and sell for <%= TelloraPlans.trial_months %> months without paying anything, with every feature switched on. After that, choose the plan that fits and pay every <%= TelloraPlans.billing_months %> months.</p>
-
-    <div class="trial reveal">
-      <div><strong>Every store starts with <%= TelloraPlans.trial_months %> months free</strong><p>All features, all payment gateways, SEO and SSL. No card needed. 0% fees on your sales.</p></div>
-      <a class="button" href="#build" data-start-free>Build my store →</a>
-    </div>
+    <h2 class="reveal" id="pricing-title">Free for <%= TelloraPlans.trial_months %> months. Every feature.</h2>
+    <p class="intro reveal">No card needed. After the free period, choose the plan that fits and pay once every <%= TelloraPlans.billing_months %> months.</p>
 
     <div class="pricing-bar">
-      <p class="pricing-note">Prices are for <%= TelloraPlans.billing_months %> months, billed once every <%= TelloraPlans.billing_months %> months after your free period.</p>
+      <p class="pricing-note">Prices are for <%= TelloraPlans.billing_months %> months, billed after your free period.</p>
       <% if currency_keys.size > 1 %>
         <div class="currency" role="group" aria-label="Currency">
           <% currency_keys.each_with_index do |code, i| %>
@@ -419,7 +392,7 @@
 
     <div class="plans">
       <% plans.each do |plan| %>
-        <article class="plan<%= ' plan-popular' if plan['popular'] %>" aria-labelledby="plan-<%= plan['key'] %>">
+        <article class="plan<%= ' plan-popular' if plan['popular'] %><%= ' plan-contact-card' if plan['contact'] %>" aria-labelledby="plan-<%= plan['key'] %>">
           <% if plan['popular'] %><span class="plan-badge">Most popular</span><% end %>
           <h3 id="plan-<%= plan['key'] %>"><%= plan['name'] %></h3>
           <p class="plan-for"><%= plan['for'] %></p>
@@ -450,36 +423,33 @@
       <% end %>
     </div>
 
-    <div class="compare-wrap" role="region" aria-labelledby="compare-caption" tabindex="0">
-      <table class="compare">
-        <caption id="compare-caption">Compare plans</caption>
-        <thead>
-          <tr>
-            <th scope="col"><span style="position:absolute;left:-9999px">Feature</span></th>
-            <% plans.each do |plan| %><th scope="col"><%= plan['name'] %></th><% end %>
-          </tr>
-        </thead>
-        <tbody>
-          <% TelloraPlans.compare.each do |row| %>
+    <details class="more">
+      <summary>Compare all features</summary>
+      <div class="compare-wrap" role="region" aria-label="Compare plans" tabindex="0">
+        <table class="compare">
+          <thead>
             <tr>
-              <th scope="row"><%= row['label'] %></th>
-              <% plans.each do |plan| %>
-                <% value = row[plan['key']] %>
-                <td>
-                  <% if value == true %><span class="yes" role="img" aria-label="Included"></span>
-                  <% elsif value == false || value.nil? %><span aria-label="Not included">–</span>
-                  <% else %><%= value %><% end %>
-                </td>
-              <% end %>
+              <th scope="col"><span class="sr-only">Feature</span></th>
+              <% plans.each do |plan| %><th scope="col"><%= plan['name'] %></th><% end %>
             </tr>
-          <% end %>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="free-all">
-      <h3>Included free in every plan</h3>
-      <p>No add-ons to buy and no extra charges for the basics.</p>
+          </thead>
+          <tbody>
+            <% TelloraPlans.compare.each do |row| %>
+              <tr>
+                <th scope="row"><%= row['label'] %></th>
+                <% plans.each do |plan| %>
+                  <% value = row[plan['key']] %>
+                  <td>
+                    <% if value == true %><span class="yes" role="img" aria-label="Included"></span>
+                    <% elsif value == false || value.nil? %><span aria-label="Not included">–</span>
+                    <% else %><%= value %><% end %>
+                  </td>
+                <% end %>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
       <div class="free-grid">
         <% TelloraPlans.included.each do |group| %>
           <section aria-label="<%= group['title'] %>">
@@ -490,23 +460,27 @@
           </section>
         <% end %>
       </div>
-    </div>
+    </details>
   </div>
 </section>
 
 <!-- ============ FAQ ============ -->
-<section class="section" id="questions" aria-labelledby="questions-title">
+<section class="section section-white" id="questions" aria-labelledby="questions-title">
   <div class="wrap">
     <p class="kicker reveal">Questions</p>
-    <h2 class="reveal" id="questions-title">Good questions, short answers.</h2>
+    <h2 class="reveal" id="questions-title">Questions, answered.</h2>
     <div class="faq">
       <details>
         <summary>Is it really free for <%= TelloraPlans.trial_months %> months?</summary>
         <p>Yes. You get every feature for <%= TelloraPlans.trial_months %> months without paying and without adding a card. Before the free period ends, we remind you to choose a plan. If you don't, your store pauses; nothing is deleted, and choosing a plan brings it back.</p>
       </details>
       <details>
+        <summary>Can I move my existing Shopify or WooCommerce store?</summary>
+        <p>Yes. Paste your store's address. We copy your design, import your products and keep your old product and category links working. You see your store and the copy side by side before you sign up.</p>
+      </details>
+      <details>
         <summary>How does billing work after the free period?</summary>
-        <p>You pay once every <%= TelloraPlans.billing_months %> months for the plan you choose. You can move to a bigger or smaller plan whenever you need to, and there is no fee on your sales on any plan.</p>
+        <p>You pay once every <%= TelloraPlans.billing_months %> months for the plan you choose. You can move to a bigger or smaller plan whenever you need to. <%= platform_name %> takes no commission on your sales on any plan.</p>
       </details>
       <details>
         <summary>What counts as a home page theme change?</summary>
@@ -522,11 +496,7 @@
       </details>
       <details>
         <summary>Can I use my own domain?</summary>
-        <p>Yes. Your store starts on its own address. When you are ready, enter your domain, add the two DNS records Tellora shows you, and it connects with a free SSL certificate.</p>
-      </details>
-      <details>
-        <summary>What happens to the sample products?</summary>
-        <p>They are there to show how your store will look. Each one is marked as a sample, so you can delete them all once you add your own products.</p>
+        <p>Yes. Your store starts on its own address. When you are ready, enter your domain, add the two DNS records <%= platform_name %> shows you, and it connects with a free SSL certificate.</p>
       </details>
       <details>
         <summary>Who owns my store's data?</summary>
@@ -537,13 +507,14 @@
 </section>
 
 <!-- ============ CLOSING ============ -->
-<section class="section section-dark closing" aria-labelledby="closing-title">
-  <div class="glow" aria-hidden="true"></div>
+<section class="section closing" aria-labelledby="closing-title">
   <div class="wrap">
-    <p class="kicker">Start now</p>
     <h2 id="closing-title">Your store is one sentence away.</h2>
-    <p class="intro">Type what you sell. In about a minute, it's live.</p>
-    <a class="button" href="#build" data-start-free>Build my store, free →</a>
+    <p class="intro">Start new, or bring the store you already have.</p>
+    <div class="closing-actions">
+      <a class="button" href="#build" data-start-free>Build my store, free →</a>
+      <a class="button button-quiet" href="#move-store" data-open-move>Move my store</a>
+    </div>
   </div>
 </section>
 
@@ -554,130 +525,113 @@
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var FAMILIES = {
-      warm: { name: 'Warm Artisan', desc: 'Earthy colours, a classic serif and generous photography. Made for brands with a craft story.', fits: ['Coffee, tea and food', 'Handmade and home goods', 'Leather and natural products'],
-        vars: { '--s-bg': '#F4EDE3', '--s-ink': '#2A1A12', '--s-accent': '#9C3B1F', '--s-font': 'Georgia, serif', '--s-hero': 'linear-gradient(120deg,#5A3220,#B87445 60%,#E6B886)', '--s-p1': 'linear-gradient(150deg,#C98B5B,#6B3A22)', '--s-p2': 'linear-gradient(150deg,#E2C3A0,#A06A43)', '--s-p3': 'linear-gradient(150deg,#7E5639,#3A2216)' },
-        sw: ['#F4EDE3', '#9C3B1F', '#B87445', '#2A1A12'] },
-      luxury: { name: 'Editorial Luxury', desc: 'Magazine-style layouts, refined serif headlines and a quiet, expensive palette. Made for premium brands.', fits: ['Jewellery and watches', 'Fashion and beauty', 'Luxury and gifting'],
-        vars: { '--s-bg': '#FBFAF8', '--s-ink': '#161514', '--s-accent': '#7A6232', '--s-font': "'Palatino Linotype', Palatino, Georgia, serif", '--s-hero': 'linear-gradient(120deg,#1B1A18,#4A4335 55%,#A8925E)', '--s-p1': 'linear-gradient(150deg,#D9D2C4,#8F8470)', '--s-p2': 'linear-gradient(150deg,#2B2A27,#5E5748)', '--s-p3': 'linear-gradient(150deg,#C9B48A,#7A6232)' },
-        sw: ['#FBFAF8', '#161514', '#7A6232', '#C9B48A'] },
-      minimal: { name: 'Modern Minimal', desc: 'Clean grids, bold sans-serif type and lots of white space. Made for products that speak for themselves.', fits: ['Sneakers and streetwear', 'Electronics and gadgets', 'Sports and fitness'],
-        vars: { '--s-bg': '#FFFFFF', '--s-ink': '#111111', '--s-accent': '#2E5BFF', '--s-font': "'Bricolage Grotesque', sans-serif", '--s-hero': 'linear-gradient(120deg,#E9EDF5,#C7D2EA 50%,#2E5BFF)', '--s-p1': 'linear-gradient(150deg,#F0F1F4,#C9CDD6)', '--s-p2': 'linear-gradient(150deg,#2E5BFF,#1A2F8A)', '--s-p3': 'linear-gradient(150deg,#1A1A1A,#4A4A4A)' },
-        sw: ['#FFFFFF', '#111111', '#2E5BFF', '#C9CDD6'] }
+      warm: { name: 'Warm Artisan', fits: 'Coffee, tea, food and handmade goods', art: 'Warm, earthy,<br>made by hand',
+        vars: { '--s-bg': '#F4EDE3', '--s-ink': '#2A1A12', '--s-font': 'Georgia, serif', '--s-hero': 'linear-gradient(120deg,#5A3220,#B87445 60%,#E6B886)', '--s-p1': 'linear-gradient(150deg,#C98B5B,#6B3A22)', '--s-p2': 'linear-gradient(150deg,#E2C3A0,#A06A43)', '--s-p3': 'linear-gradient(150deg,#7E5639,#3A2216)' } },
+      luxury: { name: 'Editorial Luxury', fits: 'Jewellery, fashion and beauty', art: 'Quiet, refined,<br>editorial',
+        vars: { '--s-bg': '#FBFAF8', '--s-ink': '#161514', '--s-font': "'Palatino Linotype', Palatino, Georgia, serif", '--s-hero': 'linear-gradient(120deg,#1B1A18,#4A4335 55%,#A8925E)', '--s-p1': 'linear-gradient(150deg,#D9D2C4,#8F8470)', '--s-p2': 'linear-gradient(150deg,#2B2A27,#5E5748)', '--s-p3': 'linear-gradient(150deg,#C9B48A,#7A6232)' } },
+      minimal: { name: 'Modern Minimal', fits: 'Electronics, sports and gadgets', art: 'Clean. Sharp.<br>Fast.',
+        vars: { '--s-bg': '#FFFFFF', '--s-ink': '#111111', '--s-font': "'Inter Tight', sans-serif", '--s-hero': 'linear-gradient(120deg,#1A1F2E,#2E5BFF)', '--s-p1': 'linear-gradient(150deg,#F0F1F4,#C9CDD6)', '--s-p2': 'linear-gradient(150deg,#2E5BFF,#1A2F8A)', '--s-p3': 'linear-gradient(150deg,#1A1A1A,#4A4A4A)' } }
     };
 
     var DEMOS = [
-      { chip: 'Coffee from Coorg', prompt: 'Single-origin coffee beans and brewing gear from Coorg', slug: 'aurabrew', logo: 'Aurabrew', tag: 'Small-batch coffee, roasted in the hills of Coorg', family: 'warm',
-        products: [['Coorg Estate Beans', '₹649'], ['Pour-over Kettle', '₹2,499'], ['Dark Roast 500g', '₹899']] },
-      { chip: 'Silver jewellery, Jaipur', prompt: 'Handmade silver jewellery from Jaipur for modern women', slug: 'kesari', logo: 'Kesari', tag: 'Silver, shaped by hand in Jaipur', family: 'luxury',
-        products: [['Moonlit Hoops', '₹3,200'], ['Noor Pendant', '₹4,850'], ['Gilded Cuff', '₹6,100']] },
-      { chip: 'Running shoes', prompt: 'Performance running shoes for city runners', slug: 'stridelab', logo: 'STRIDE LAB', tag: 'Built for the city. Tuned for speed.', family: 'minimal',
-        products: [['Velo Runner', '$129'], ['Night Pace', '$149'], ['Core Trainer', '$99']] }
+      { chip: 'Coffee from Coorg', prompt: 'Single-origin coffee beans and brewing gear from Coorg', slug: 'aurabrew', tag: 'Small-batch coffee, roasted in Coorg', family: 'warm' },
+      { chip: 'Silver jewellery, Jaipur', prompt: 'Handmade silver jewellery from Jaipur', slug: 'kesari', tag: 'Silver, shaped by hand in Jaipur', family: 'luxury' },
+      { chip: 'Running shoes', prompt: 'Running shoes for road and trail', slug: 'stridelab', tag: 'Built for the city. Tuned for speed.', family: 'minimal' }
     ];
 
     function applyFamily(el, key) { var v = FAMILIES[key].vars; for (var k in v) el.style.setProperty(k, v[k]); }
-    function cardsHtml(list, built) {
-      return list.map(function (p, i) {
-        return '<div class="s-card' + (built ? '' : '') + '"' + (built ? '' : ' data-step="' + (3 + i) + '"') + '><div class="s-img"></div><span class="s-name">' + p[0] + '</span><span class="s-price">' + p[1] + '</span></div>';
-      }).join('');
-    }
+    function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 
-    /* ---------- hero store machine ---------- */
-    var store = document.getElementById('m-store'), grid = document.getElementById('m-grid');
-    var typeEl = document.getElementById('type-text'), host = document.getElementById('m-host'), url = document.getElementById('m-url');
-    var live = document.getElementById('m-live'), timeEl = document.getElementById('m-time'), scan = document.getElementById('m-scan');
-    var logItems = [].slice.call(document.querySelectorAll('#m-log li'));
-    var timers = [], tick = null, current = 0;
-    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
-    function stop() { timers.forEach(clearTimeout); timers = []; clearInterval(tick); }
-
-    function finished(demo) {
-      [].forEach.call(store.querySelectorAll('[data-step]'), function (n) { n.classList.add('in'); });
-      logItems.forEach(function (li) { li.className = 'done'; });
-      url.classList.add('secure'); host.textContent = demo.slug + '.' + DOMAIN;
-      live.classList.add('on'); timeEl.textContent = '58.0s'; typeEl.textContent = demo.prompt;
-    }
-
-    function run(i) {
-      stop();
-      current = i;
-      var demo = DEMOS[i];
-      applyFamily(store, demo.family);
-      document.getElementById('m-logo').textContent = demo.logo;
-      document.getElementById('m-tag').textContent = demo.tag;
-      grid.innerHTML = cardsHtml(demo.products, false);
-      [].forEach.call(document.querySelectorAll('#chips .chip'), function (c, j) { c.setAttribute('aria-pressed', j === i ? 'true' : 'false'); });
-      if (reduceMotion) { finished(demo); return; }
-
-      [].forEach.call(store.querySelectorAll('[data-step]'), function (n) { n.classList.remove('in'); });
-      live.classList.remove('on'); url.classList.remove('secure'); host.textContent = 'building…';
-      logItems.forEach(function (li) { li.className = ''; });
-      timeEl.textContent = '0.0s'; typeEl.textContent = '';
-
-      var chars = demo.prompt.split('');
-      chars.forEach(function (c, n) { later(function () { typeEl.textContent += c; }, 400 + n * 32); });
-      var start = 400 + chars.length * 32 + 350;
-
-      later(function () {
-        var s = Date.now();
-        tick = setInterval(function () { timeEl.textContent = Math.min((Date.now() - s) / 1000 * 11.5, 58).toFixed(1) + 's'; }, 60);
-        scan.classList.remove('run'); void scan.offsetWidth; scan.classList.add('run');
-      }, start);
-
-      var steps = [
-        function () { store.querySelector('[data-step="1"]').classList.add('in'); },
-        function () { store.querySelector('[data-step="2"]').classList.add('in'); },
-        function () { store.querySelector('[data-step="3"]').classList.add('in'); store.querySelector('[data-step="4"]').classList.add('in'); },
-        function () { store.querySelector('[data-step="5"]').classList.add('in'); },
-        function () { url.classList.add('secure'); host.textContent = demo.slug + '.' + DOMAIN; }
-      ];
-      steps.forEach(function (fn, n) {
-        later(function () { if (n > 0) logItems[n - 1].className = 'done'; logItems[n].className = 'active'; }, start + n * 900);
-        later(fn, start + n * 900 + 500);
+    /* ---------- start card tabs ---------- */
+    var tabButtons = [].slice.call(document.querySelectorAll('[data-start-tab]'));
+    function selectTab(name, focus) {
+      tabButtons.forEach(function (b) {
+        var on = b.getAttribute('data-start-tab') === name;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
+        if (on && focus) b.focus();
       });
-      later(function () { logItems[4].className = 'done'; clearInterval(tick); timeEl.textContent = '58.0s'; live.classList.add('on'); }, start + 5 * 900);
-      later(function () { run((current + 1) % DEMOS.length); }, start + 5 * 900 + 3200);
     }
-
-    /* ---------- example chips: fill the prompt and build that store ---------- */
-    var chipsEl = document.getElementById('chips'), promptEl = document.getElementById('prompt');
-    DEMOS.forEach(function (demo, i) {
-      var li = document.createElement('li');
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'chip'; b.textContent = demo.chip;
-      b.addEventListener('click', function () { promptEl.value = demo.prompt; run(i); });
-      li.appendChild(b); chipsEl.appendChild(li);
+    tabButtons.forEach(function (b, i) {
+      b.addEventListener('click', function () { selectTab(b.getAttribute('data-start-tab')); });
+      b.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        var next = tabButtons[(i + (e.key === 'ArrowRight' ? 1 : tabButtons.length - 1)) % tabButtons.length];
+        selectTab(next.getAttribute('data-start-tab'), true);
+      });
     });
-    run(0);
+    function openMove() {
+      selectTab('move');
+      var card = document.getElementById('move-store');
+      card.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+      setTimeout(function () { document.getElementById('move-address').focus({ preventScroll: true }); }, reduceMotion ? 0 : 450);
+    }
+    document.querySelectorAll('[data-open-move]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); openMove(); history.replaceState(null, '', '#move-store'); });
+    });
+    if (location.hash === '#move-store') selectTab('move');
 
-    /* ---------- design family tabs ---------- */
-    var tabs = document.getElementById('tabs'), shStore = document.getElementById('sh-store');
+    /* ---------- building demo (illustration) ---------- */
+    var store = document.getElementById('demo-store'), host = document.getElementById('demo-host'), tag = document.getElementById('demo-tag');
+    var logItems = [].slice.call(document.querySelectorAll('#demo-log li'));
+    var promptEl = document.getElementById('prompt'), tryEl = document.getElementById('try');
+    var timers = [], current = 0;
+    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
     function show(i) {
-      var d = DEMOS[i], f = FAMILIES[d.family];
-      applyFamily(shStore, d.family);
-      document.getElementById('sh-host').textContent = d.slug + '.' + DOMAIN;
-      document.getElementById('sh-logo').textContent = d.logo;
-      document.getElementById('sh-tag').textContent = d.tag;
-      document.getElementById('sh-grid').innerHTML = cardsHtml(d.products, true);
-      document.getElementById('sh-name').textContent = f.name;
-      document.getElementById('sh-desc').textContent = f.desc;
-      document.getElementById('sh-fits').innerHTML = f.fits.map(function (x) { return '<li>' + x + '</li>'; }).join('');
-      document.getElementById('sh-sw').innerHTML = f.sw.map(function (c) { return '<span style="background:' + c + '"></span>'; }).join('');
-      [].forEach.call(tabs.children, function (t, j) { t.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      timers.forEach(clearTimeout); timers = []; current = i;
+      var d = DEMOS[i];
+      applyFamily(store, d.family);
+      host.textContent = d.slug + '.' + DOMAIN;
+      tag.textContent = d.tag;
+      [].forEach.call(tryEl.querySelectorAll('button'), function (b, j) { b.setAttribute('aria-pressed', j === i ? 'true' : 'false'); });
+      if (reduceMotion) { logItems.forEach(function (li) { li.className = 'done'; }); return; }
+      logItems.forEach(function (li) { li.className = ''; });
+      logItems.forEach(function (li, n) {
+        later(function () { li.className = 'active'; if (n > 0) logItems[n - 1].className = 'done'; }, 300 + n * 900);
+      });
+      later(function () { logItems[logItems.length - 1].className = 'done'; }, 300 + logItems.length * 900);
+      later(function () { show((current + 1) % DEMOS.length); }, 300 + logItems.length * 900 + 2800);
     }
     DEMOS.forEach(function (d, i) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'tab'; b.setAttribute('role', 'tab'); b.textContent = FAMILIES[d.family].name;
-      b.addEventListener('click', function () { show(i); });
-      tabs.appendChild(b);
+      var b = el('button', null, d.chip);
+      b.type = 'button';
+      b.addEventListener('click', function () { promptEl.value = d.prompt; show(i); promptEl.focus(); });
+      tryEl.appendChild(b);
     });
     show(0);
+
+    /* ---------- examples and design families ---------- */
+    var examples = document.getElementById('examples');
+    DEMOS.forEach(function (d) {
+      var card = el('div', 'example reveal');
+      applyFamily(card, d.family);
+      var top = el('div', 'example-top');
+      top.appendChild(el('small', null, d.slug + '.' + DOMAIN));
+      top.appendChild(el('strong', null, d.tag));
+      var body = el('div', 'example-body');
+      body.appendChild(el('span', null, 'From the sentence'));
+      body.appendChild(el('p', null, '"' + d.prompt + '"'));
+      card.appendChild(top); card.appendChild(body);
+      examples.appendChild(card);
+    });
+    var families = document.getElementById('families');
+    Object.keys(FAMILIES).forEach(function (key) {
+      var f = FAMILIES[key], card = el('div', 'family reveal');
+      applyFamily(card, key);
+      var art = el('div', 'family-art'); art.innerHTML = f.art;
+      card.appendChild(art);
+      card.appendChild(el('h3', null, f.name));
+      card.appendChild(el('p', null, f.fits));
+      families.appendChild(card);
+    });
 
     /* ---------- pricing: visitor's currency (rupees in India), switchable ---------- */
     (function () {
       var buttons = document.querySelectorAll('.currency [data-currency]');
       if (!buttons.length) return;
       function pick(code) {
-        document.querySelectorAll('[data-price]').forEach(function (el) { el.hidden = el.getAttribute('data-price') !== code; });
+        document.querySelectorAll('[data-price]').forEach(function (p) { p.hidden = p.getAttribute('data-price') !== code; });
         buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-currency') === code ? 'true' : 'false'); });
         try { localStorage.setItem('tellora-currency', code); } catch (e) {}
       }
@@ -690,24 +644,23 @@
       buttons.forEach(function (b) { b.addEventListener('click', function () { pick(b.getAttribute('data-currency')); }); });
     })();
 
-    /* ---------- "Start free" buttons focus the prompt ---------- */
+    /* ---------- "Start free" buttons open the first tab and focus the sentence box ---------- */
     document.querySelectorAll('[data-start-free]').forEach(function (a) {
       a.addEventListener('click', function () {
+        selectTab('new');
         setTimeout(function () { promptEl.focus({ preventScroll: true }); }, reduceMotion ? 0 : 450);
       });
     });
 
     /* ---------- reveal on scroll ---------- */
+    var revealed = document.querySelectorAll('.reveal');
     if ('IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) {
-          if (e.isIntersecting) { e.target.classList.add(e.target.id === 'pipe' ? 'go' : 'seen'); io.unobserve(e.target); }
-        });
-      }, { threshold: 0.15 });
-      document.querySelectorAll('.reveal, #pipe').forEach(function (el) { io.observe(el); });
+        entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('seen'); io.unobserve(e.target); } });
+      }, { threshold: 0.12 });
+      revealed.forEach(function (n) { io.observe(n); });
     } else {
-      document.querySelectorAll('.reveal').forEach(function (el) { el.classList.add('seen'); });
-      document.getElementById('pipe').classList.add('go');
+      revealed.forEach(function (n) { n.classList.add('seen'); });
     }
   })();
 </script>
