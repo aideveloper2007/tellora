@@ -33,10 +33,16 @@ class ProductReimport
     total = Array(data['products']).size
     raise Failed, "No products could be read from #{url}: #{data['error'] || 'none found'}" if total.zero?
 
+    importer = nil
     imported = Apartment::Tenant.switch(@code) do
-      ProductImporter.new(store: Spree::Store.find(build.store_id), data: data).call
+      importer = ProductImporter.new(store: Spree::Store.find(build.store_id), data: data)
+      importer.call
     end
-    message = "Imported #{imported} of #{total} products into #{@code} (#{total - imported} already there or skipped)"
+    reasons = importer.skipped.map { |reason, n| "#{reason} #{n}" }.join(', ')
+    message = "Imported #{imported} of #{total} products into #{@code}"
+    message += " (not imported: #{reasons})" if reasons.present?
+    message += ", photos added to #{importer.photos_added} products already there" if importer.photos_added.positive?
+    message += "\n" + importer.errors.map { |line| "  #{line}" }.join("\n") if importer.errors.any?
     Rails.logger.info "[ProductReimport] #{message}"
     message
   end

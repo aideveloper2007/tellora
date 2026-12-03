@@ -16,13 +16,19 @@ require 'resolv'
 class ProductImporter
   MAX_IMAGES = 8
   MAX_IMAGE_BYTES = 15 * 1024 * 1024
-  IMAGE_TYPES = %w[image/jpeg image/png image/webp image/gif image/avif].freeze
+  DOWNLOAD_THREADS = 6 # photos of one product are downloaded at the same time
 
   def initialize(store:, data:)
     @store = store
     @data = data.is_a?(Hash) ? data : {}
     @currency = @store.default_currency.presence || 'USD'
+    @skipped = Hash.new(0)   # reason -> count
+    @errors = []             # first few error messages, with the product name
+    @photos_added = 0        # products already there that only got their photos
   end
+
+  # Why products were not imported, e.g. { "already there" => 1, "error" => 2 }
+  attr_reader :skipped, :errors, :photos_added
 
   def call
     categories = Array(@data['categories']).to_h { |c| [c['handle'].to_s, c] }
@@ -31,6 +37,9 @@ class ProductImporter
       imported += 1 if import(item, categories)
     end
     log "Imported #{imported} of #{Array(@data['products']).size} products into #{@store.code}"
+    log "Not imported: #{@skipped.map { |reason, n| "#{reason} #{n}" }.join(', ')}" if @skipped.any?
+    log "Photos added to #{@photos_added} products that were already there" if @photos_added.positive?
+    @errors.each { |line| log "  #{line}" }
     imported
   end
 
@@ -38,13 +47,20 @@ class ProductImporter
 
   def import(item, categories)
     name = item['name'].to_s.squish
-    return false if name.blank?
+    return skip('no name') if name.blank?
 
     slug = item['handle'].to_s.parameterize.presence || name.parameterize.presence
-    return false if slug && Spree::Product.with_deleted.exists?(slug: slug)
+    if slug && (existing = existing_product(slug))
+      # Left half-done by an earlier, interrupted import: add its photos
+      if existing.master.images.none? && Array(item['images']).any?
+        attach_images(existing, item)
+        @photos_added += 1
+      end
+      return skip('already there')
+    end
 
     variants = Array(item['variants']).select { |v| money(v['price']) }
-    return false if variants.empty?
+    return skip('no price') if variants.empty?
 
     options = option_types(item)
     product = nil
@@ -81,7 +97,18 @@ class ProductImporter
     attach_images(product, item)
     true
   rescue StandardError => e
-    log "Skipped '#{item['name']}': #{e.class} - #{e.message}"
+    @errors << "#{item['name']}: #{e.class} - #{e.message}".truncate(300) if @errors.size < 5
+    skip('error')
+  end
+
+  # The product with this address name, deleted ones included. A plain look-up on the products
+  # table: no translation or soft-delete scopes in between.
+  def existing_product(slug)
+    Spree::Product.unscoped.where(slug: slug).first
+  end
+
+  def skip(reason)
+    @skipped[reason] += 1
     false
   end
 
@@ -143,13 +170,17 @@ class ProductImporter
   end
 
   def attach_images(product, item)
+    urls = Array(item['images']).map(&:to_s).reject(&:blank?).uniq.first(MAX_IMAGES)
+    downloads = download_all(urls)
     blobs = {}
-    Array(item['images']).uniq.first(MAX_IMAGES).each_with_index do |url, index|
-      image = download(url)
+    urls.each_with_index do |url, index|
+      image = downloads[url]
       next unless image
 
       created = product.master.images.create!(attachment: image.merge(filename: image_name(url, index)), alt: product.name)
       blobs[url] = created.attachment.blob
+    rescue StandardError => e
+      log "Photo #{url} of '#{product.name}' not added: #{e.class} - #{e.message}"
     end
 
     # A variant's own photo (a colour, say) is added to that variant too
@@ -162,9 +193,38 @@ class ProductImporter
         v.option_values.map { |ov| ov.presentation.to_s.downcase }.sort == values.sort
       end
       variant.images.create!(attachment: blob, alt: product.name) if variant && variant.images.none?
+    rescue StandardError => e
+      log "Variant photo of '#{product.name}' not added: #{e.class} - #{e.message}"
     end
-  rescue StandardError => e
-    log "Photos of '#{product&.name}' not added: #{e.class} - #{e.message}"
+  end
+
+  # url -> { io:, content_type: } for every photo that downloaded, several at a time
+  def download_all(urls)
+    results = {}
+    lock = Mutex.new
+    queue = Queue.new
+    urls.each { |url| queue << url }
+    workers = Array.new([DOWNLOAD_THREADS, urls.size].min) do
+      Thread.new do
+        loop do
+          url = begin
+            queue.pop(true)
+          rescue ThreadError
+            break
+          end
+          image = download(url)
+          lock.synchronize { results[url] = image } if image
+        end
+      end
+    end
+    workers.each(&:join)
+    results
+  end
+
+  # Photo types Spree accepts (AVIF is refused, so it is never asked for)
+  def image_types
+    @image_types ||= Array(Rails.application.config.active_storage.web_image_content_types).presence ||
+                     %w[image/png image/jpeg image/jpg image/gif image/webp]
   end
 
   def download(url)
@@ -172,9 +232,11 @@ class ProductImporter
     uri = URI.parse("https:#{url}") if url.to_s.start_with?('//')
     return nil unless uri.is_a?(URI::HTTP) && public_host?(uri.host)
 
-    response = HTTParty.get(uri.to_s, timeout: 30, follow_redirects: true)
+    response = HTTParty.get(uri.to_s, timeout: 30, follow_redirects: true,
+                                      headers: { 'Accept' => 'image/webp,image/jpeg,image/png,image/gif;q=0.9',
+                                                 'User-Agent' => 'Mozilla/5.0' })
     type = response.headers['content-type'].to_s.split(';').first.to_s.downcase
-    return nil unless response.success? && IMAGE_TYPES.include?(type) && response.body.bytesize.between?(1, MAX_IMAGE_BYTES)
+    return nil unless response.success? && image_types.include?(type) && response.body.bytesize.between?(1, MAX_IMAGE_BYTES)
 
     { io: StringIO.new(response.body), content_type: type }
   rescue StandardError => e
@@ -222,16 +284,24 @@ class ProductImporter
     @categories_taxonomy ||= @store.taxonomies.find_or_create_by!(name: 'Categories')
   end
 
-  # The category keeps its old address name: permalink "categories/<handle>"
+  # The category keeps its old address name: permalink "categories/<handle>". Spree needs
+  # category names to be unique, so one with the same name is reused. A category that cannot
+  # be made is left out; the product is still imported.
   def category_taxon(category)
     handle = category['handle'].to_s.parameterize
     return nil if handle.blank?
 
-    root = categories_taxonomy.root
     @taxons ||= {}
-    @taxons[handle] ||= root.children.find_by(permalink: "#{root.permalink}/#{handle}") ||
-                        Spree::Taxon.create!(name: category['name'].to_s.squish.presence || handle.titleize,
-                                             permalink: handle, parent: root, taxonomy: categories_taxonomy)
+    return @taxons[handle] if @taxons.key?(handle)
+
+    root = categories_taxonomy.root
+    name = category['name'].to_s.squish.presence || handle.titleize
+    @taxons[handle] = root.children.find_by(permalink: "#{root.permalink}/#{handle}") ||
+                      root.children.where('LOWER(spree_taxons.name) = ?', name.downcase).first ||
+                      Spree::Taxon.create!(name: name, permalink: handle, parent: root, taxonomy: categories_taxonomy)
+  rescue StandardError => e
+    log "Category '#{category['name']}' left out: #{e.class} - #{e.message}"
+    @taxons[handle] = nil
   end
 
   def log(message)

@@ -37,7 +37,7 @@ from app.services.web_guard import check_url, is_public_url
 
 logger = logging.getLogger(__name__)
 
-MAX_PRODUCTS = 500
+MAX_PRODUCTS = 5000
 MAX_PAGES_FALLBACK = 100
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
@@ -133,7 +133,7 @@ class BrowserClient:
 
     def __init__(self, root):
         from playwright.sync_api import sync_playwright
-        from app.services.site_capture import _fresh_context
+        from app.services.site_capture import TRACKERS
         self._host = urlsplit(root).hostname
         self._last = 0.0
         self.rate_limited = False
@@ -142,7 +142,19 @@ class BrowserClient:
         if os.environ.get("CHROMIUM_PATH"):
             launch["executable_path"] = os.environ["CHROMIUM_PATH"]
         self._browser = self._pw.chromium.launch(**launch)
-        self._page = _fresh_context(self._browser).new_page()
+        context = self._browser.new_context(user_agent=USER_AGENT, locale="en-US", service_workers="block")
+
+        # Own rules (not the design copier's, which blocks "?page=2" load-more requests):
+        # only private addresses and trackers are blocked
+        def guard(route):
+            url = route.request.url
+            if url.startswith(("data:", "blob:")):
+                return route.continue_()
+            if not is_public_url(url) or TRACKERS.search(url):
+                return route.abort()
+            return route.continue_()
+        context.route("**/*", guard)
+        self._page = context.new_page()
         self._page.goto(root, wait_until="load", timeout=60_000)
         self._host = urlsplit(self._page.url).hostname or self._host  # after redirects (www.)
 
@@ -294,6 +306,7 @@ def _shopify(client, root):
             break
         page += 1
         batch = (_get_json(client, urljoin(root, f"/products.json?limit=250&page={page}")) or {}).get("products") or []
+        logger.info(f"{root}: products page {page}: {len(batch)}")
     products = {p["handle"]: _shopify_product(p, root) for p in raw[:MAX_PRODUCTS] if p.get("handle")}
 
     categories = []
