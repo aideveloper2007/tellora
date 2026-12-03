@@ -76,6 +76,10 @@ class PoliteClient:
         self.rate_limited = False
 
     def get(self, url, headers=None):
+        # Once a store has refused us, every further plain request would be refused too:
+        # answer at once, so the caller can switch to the browser without waiting
+        if self.rate_limited:
+            return httpx.Response(429, request=httpx.Request("GET", url))
         response = None
         for attempt in range(self._retries + 1):
             pause = MIN_GAP - (time.monotonic() - self._last)
@@ -459,7 +463,7 @@ def find_products(url: str) -> dict:
     parts = urlsplit(root)
     root = f"{parts.scheme}://{parts.netloc}/"
     # Plain requests first (fast). A store that refuses them (429) is read through the browser.
-    with PoliteClient(retries=1) as client:
+    with PoliteClient(retries=0) as client:
         result = _read_all(client, root)
         refused = client.rate_limited
     if result:
