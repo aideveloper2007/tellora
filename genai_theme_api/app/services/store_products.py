@@ -25,6 +25,7 @@ import html
 import json
 import logging
 import re
+import os
 import sys
 import time
 from decimal import Decimal, InvalidOperation
@@ -68,14 +69,15 @@ class PoliteClient:
     """httpx.Client that spaces out its requests and waits out "too many requests" answers.
     rate_limited stays True when a store kept answering 429 after every retry."""
 
-    def __init__(self):
+    def __init__(self, retries=RETRIES_429):
         self._client = httpx.Client(headers=BROWSER_HEADERS, timeout=25, follow_redirects=True)
         self._last = 0.0
+        self._retries = retries
         self.rate_limited = False
 
     def get(self, url, headers=None):
         response = None
-        for attempt in range(RETRIES_429 + 1):
+        for attempt in range(self._retries + 1):
             pause = MIN_GAP - (time.monotonic() - self._last)
             if pause > 0:
                 time.sleep(pause)
@@ -83,16 +85,89 @@ class PoliteClient:
             response = self._client.get(url, headers=headers)
             if response.status_code != 429:
                 return response
-            if attempt == RETRIES_429:
+            if attempt == self._retries:
                 break
             wait = _retry_after(response.headers.get("retry-after"), 5 * (2 ** attempt))
-            logger.info(f"429 from {urlsplit(url).netloc}, waiting {wait}s (try {attempt + 1} of {RETRIES_429})")
+            logger.info(f"429 from {urlsplit(url).netloc}, waiting {wait}s (try {attempt + 1} of {self._retries})")
             time.sleep(wait)
         self.rate_limited = True
         return response
 
     def close(self):
         self._client.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class _BrowserResponse:
+    def __init__(self, status, content_type, text):
+        self.status_code = status
+        self.headers = {"content-type": content_type or ""}
+        self.text = text or ""
+
+    def json(self):
+        return json.loads(self.text)
+
+
+# Reads an address from inside the open store page, so the request is the browser's own
+FETCH_JS = """async (url) => {
+  try {
+    const r = await fetch(url, { credentials: 'include', headers: { 'Accept': 'application/json, text/html;q=0.9, */*;q=0.8' } });
+    return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() };
+  } catch (e) { return { status: 0, type: '', text: '' }; }
+}"""
+
+
+class BrowserClient:
+    """Reads a store's addresses through a real browser (Playwright), for stores that refuse
+    plain requests from a server (Shopify answers 429 to them). Same get() as PoliteClient;
+    only addresses on the store's own site are read."""
+
+    def __init__(self, root):
+        from playwright.sync_api import sync_playwright
+        from app.services.site_capture import _fresh_context
+        self._host = urlsplit(root).hostname
+        self._last = 0.0
+        self.rate_limited = False
+        self._pw = sync_playwright().start()
+        launch = {"args": ["--no-sandbox", "--disable-dev-shm-usage"]}
+        if os.environ.get("CHROMIUM_PATH"):
+            launch["executable_path"] = os.environ["CHROMIUM_PATH"]
+        self._browser = self._pw.chromium.launch(**launch)
+        self._page = _fresh_context(self._browser).new_page()
+        self._page.goto(root, wait_until="load", timeout=60_000)
+        self._host = urlsplit(self._page.url).hostname or self._host  # after redirects (www.)
+
+    def get(self, url, headers=None):
+        bare = lambda h: (h or "").lower().removeprefix("www.")
+        if bare(urlsplit(url).hostname) != bare(self._host):
+            return _BrowserResponse(404, "", "")
+        parts = urlsplit(url)
+        path = parts.path + (f"?{parts.query}" if parts.query else "")
+        result = None
+        for attempt in range(RETRIES_429 + 1):
+            pause = MIN_GAP - (time.monotonic() - self._last)
+            if pause > 0:
+                time.sleep(pause)
+            self._last = time.monotonic()
+            result = self._page.evaluate(FETCH_JS, path)
+            if result["status"] != 429:
+                break
+            if attempt < RETRIES_429:
+                time.sleep(min(MAX_WAIT, 5 * (2 ** attempt)))
+        else:
+            self.rate_limited = True
+        return _BrowserResponse(result["status"], result["type"], result["text"])
+
+    def close(self):
+        try:
+            self._browser.close()
+        finally:
+            self._pw.stop()
 
     def __enter__(self):
         return self
@@ -383,20 +458,39 @@ def find_products(url: str) -> dict:
     root = check_url(url)
     parts = urlsplit(root)
     root = f"{parts.scheme}://{parts.netloc}/"
-    with PoliteClient() as client:
-        for reader in (_shopify, _woo, _pages):
-            try:
-                result = reader(client, root)
-            except Exception as e:  # a broken reply from one platform must not stop the next
-                logger.warning(f"{reader.__name__} failed for {root}: {type(e).__name__}: {e}")
-                result = None
-            if result and result["products"]:
-                logger.info(f"{root}: {result['platform']} {len(result['products'])} products, "
-                            f"{len(result['categories'])} categories")
-                return result
-        if client.rate_limited:
+    # Plain requests first (fast). A store that refuses them (429) is read through the browser.
+    with PoliteClient(retries=1) as client:
+        result = _read_all(client, root)
+        refused = client.rate_limited
+    if result:
+        return result
+    if refused:
+        logger.info(f"{root} refuses plain requests, reading it through the browser")
+        try:
+            with BrowserClient(root) as client:
+                result = _read_all(client, root)
+                refused = client.rate_limited
+        except Exception as e:
+            logger.warning(f"Browser reading failed for {root}: {type(e).__name__}: {e}")
+        if result:
+            return result
+        if refused:
             raise ProductsError("The store is limiting requests right now. Please try again in a few minutes")
     raise ProductsError("We could not find products on that address")
+
+
+def _read_all(client, root):
+    for reader in (_shopify, _woo, _pages):
+        try:
+            result = reader(client, root)
+        except Exception as e:  # a broken reply from one platform must not stop the next
+            logger.warning(f"{reader.__name__} failed for {root}: {type(e).__name__}: {e}")
+            result = None
+        if result and result["products"]:
+            logger.info(f"{root}: {result['platform']} {len(result['products'])} products, "
+                        f"{len(result['categories'])} categories via {type(client).__name__}")
+            return result
+    return None
 
 
 if __name__ == "__main__":
