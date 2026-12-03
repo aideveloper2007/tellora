@@ -26,6 +26,7 @@ import json
 import logging
 import re
 import sys
+import time
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urljoin, urlsplit
 
@@ -44,8 +45,67 @@ SITEMAP_LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>", re.I)
 PRODUCT_PATH = re.compile(r"/(products?|item|p)/[^/]+/?$", re.I)
 
 
+# Stores (Shopify above all) refuse requests that come too fast ("429 Too Many Requests"),
+# so requests to one store are spaced out, and a 429 is waited out and tried again.
+MIN_GAP = 0.7            # seconds between two requests
+RETRIES_429 = 4          # tries again after a 429, waiting Retry-After or 5, 10, 20, 40 seconds
+MAX_WAIT = 45            # longest single wait, seconds
+BROWSER_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept-Language": "en-IN,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "document",
+}
+
+
 class ProductsError(Exception):
     pass
+
+
+class PoliteClient:
+    """httpx.Client that spaces out its requests and waits out "too many requests" answers.
+    rate_limited stays True when a store kept answering 429 after every retry."""
+
+    def __init__(self):
+        self._client = httpx.Client(headers=BROWSER_HEADERS, timeout=25, follow_redirects=True)
+        self._last = 0.0
+        self.rate_limited = False
+
+    def get(self, url, headers=None):
+        response = None
+        for attempt in range(RETRIES_429 + 1):
+            pause = MIN_GAP - (time.monotonic() - self._last)
+            if pause > 0:
+                time.sleep(pause)
+            self._last = time.monotonic()
+            response = self._client.get(url, headers=headers)
+            if response.status_code != 429:
+                return response
+            if attempt == RETRIES_429:
+                break
+            wait = _retry_after(response.headers.get("retry-after"), 5 * (2 ** attempt))
+            logger.info(f"429 from {urlsplit(url).netloc}, waiting {wait}s (try {attempt + 1} of {RETRIES_429})")
+            time.sleep(wait)
+        self.rate_limited = True
+        return response
+
+    def close(self):
+        self._client.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def _retry_after(value, default):
+    try:
+        return max(1, min(MAX_WAIT, int(float(value))))
+    except (TypeError, ValueError):
+        return min(MAX_WAIT, default)
 
 
 def _money(value) -> str:
@@ -323,7 +383,7 @@ def find_products(url: str) -> dict:
     root = check_url(url)
     parts = urlsplit(root)
     root = f"{parts.scheme}://{parts.netloc}/"
-    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=25, follow_redirects=True) as client:
+    with PoliteClient() as client:
         for reader in (_shopify, _woo, _pages):
             try:
                 result = reader(client, root)
@@ -334,6 +394,8 @@ def find_products(url: str) -> dict:
                 logger.info(f"{root}: {result['platform']} {len(result['products'])} products, "
                             f"{len(result['categories'])} categories")
                 return result
+        if client.rate_limited:
+            raise ProductsError("The store is limiting requests right now. Please try again in a few minutes")
     raise ProductsError("We could not find products on that address")
 
 
