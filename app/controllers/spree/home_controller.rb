@@ -4,7 +4,8 @@
 #
 # Cases:
 #   00. The owner's own uploaded design (CustomDesign): their HTML page exactly as made,
-#       with its product grid filled with this store's products.
+#       with its product grid filled with this store's products. The finished page is
+#       cached, and built again only when the design, the products or the currency change.
 #   0. Design rebuilt from the owner's screenshots ("Move my store", MirrorDesign):
 #      their own home page, with the product grid filled with this store's products.
 #   1. GenAI theme with a style family (all Tellora stores): designer-made sections
@@ -21,10 +22,14 @@ module Spree
 
     FAMILY_PRODUCT_LIMIT = 8
     MIRROR_PRODUCT_LIMIT = 24
+    CUSTOM_PAGE_CACHE_FOR = 12.hours
+
+    # Tenants whose theme_images table is known to exist (checked once per process)
+    THEME_IMAGES_READY = Concurrent::Map.new
 
     def index
       if using_genai_theme? && (custom = CustomDesign.for(current_genai_theme))
-        render html: CustomDesign.render(custom, mirror_products(MIRROR_PRODUCT_LIMIT)).html_safe, layout: false
+        render html: custom_page(custom).html_safe, layout: false
       elsif using_genai_theme? && (mirror = MirrorDesign.for(current_genai_theme))
         @mirror_html = MirrorDesign.render_main(mirror, mirror_products(MIRROR_PRODUCT_LIMIT))
         render 'spree/home/index_mirror'
@@ -48,6 +53,26 @@ module Spree
     end
 
     private
+
+    # The owner's own design as finished HTML, from the cache when nothing has changed.
+    # Products are only loaded when the design has a product grid to fill (a design copied
+    # from a live store ("Move my store") has none: its page is used exactly as copied).
+    def custom_page(custom)
+      grid = custom['products'].to_i.positive?
+      Rails.cache.fetch(custom_page_cache_key(custom, grid), expires_in: CUSTOM_PAGE_CACHE_FOR) do
+        CustomDesign.render(custom, grid ? mirror_products(MIRROR_PRODUCT_LIMIT) : [])
+      end
+    end
+
+    # Changes when the design is replaced, when a product of the store changes (only for a
+    # design with a product grid) or when the visitor's currency is different
+    def custom_page_cache_key(custom, grid)
+      stamp = if grid
+                products = current_store.products
+                [products.maximum(:updated_at)&.to_i, products.count]
+              end
+      ['custom-home', Apartment::Tenant.current, custom['version'], current_currency, stamp].flatten.compact.join('/')
+    end
 
     # Products for a rebuilt design's product grid, as plain values for its card template
     def mirror_products(limit)
@@ -145,7 +170,13 @@ module Spree
 
     # Lazy migration: Create theme_images table on-demand
     def ensure_theme_images_table
-      return if ActiveRecord::Base.connection.table_exists?('theme_images')
+      tenant = Apartment::Tenant.current
+      return if THEME_IMAGES_READY[tenant]
+
+      if ActiveRecord::Base.connection.table_exists?('theme_images')
+        THEME_IMAGES_READY[tenant] = true
+        return
+      end
 
       Rails.logger.info "=== Creating theme_images table for tenant: #{Apartment::Tenant.current} ==="
 
@@ -162,6 +193,7 @@ module Spree
         ActiveRecord::Base.connection.add_index :theme_images, [:theme_id, :section], unique: true
       end
 
+      THEME_IMAGES_READY[tenant] = true
       Rails.logger.info "=== theme_images table created successfully ==="
     rescue => e
       Rails.logger.error "=== ERROR creating theme_images table: #{e.message} ==="
