@@ -1,0 +1,437 @@
+# Design recipes, one per universal product category (the same in every country).
+# A recipe says what suits that kind of product; the composer picks from these options
+# with each store's own seed, so two stores of the same category never look the same.
+#
+#   keywords   words that point to the category (any language), used when the AI brief
+#              is not available, and to check its answer
+#   tones      page tone: light and/or dark
+#   accents    starting colours (the owner's own colours always win)
+#   fonts      font pairings (see app/services/design_engine/typography.rb)
+#   shapes     soft, rounded, sharp, pill        (see Recipes::SHAPES)
+#   densities  airy, regular, compact            (see Recipes::DENSITIES)
+#   photos     ratios and frames for product and section photos
+#   layouts    section orders for the home page (the owner can change them in the builder)
+#   variants   which variants of each section suit the category (first = most typical)
+#   products   how many products the home page shows
+#   photo_words  extra words for photo searches
+#
+# Adding a category = adding an entry here. No code change.
+
+coffee:
+  name: Coffee & tea
+  keywords: [coffee, cafe, café, espresso, roast, roaster, roastery, beans, filter coffee, tea, chai, matcha, kaffee, kaffeerösterei, caffè, cafetería, kopi]
+  tones: [light]
+  accents: ['#6b3e26', '#8e2a22', '#1f4d3a', '#a0522d', '#3e2c23', '#5c6b3a']
+  fonts: [fraunces_karla, dmserif_dmsans, lora_lato, cormorant_nunito, playfair_manrope]
+  shapes: [soft, sharp, rounded]
+  densities: [airy, regular]
+  photos: { ratios: ['4/5', '1/1'], frames: [plain, arch] }
+  layouts:
+    - [hero, promises, products, story, steps, banner]
+    - [hero, story, products, promises, banner]
+    - [hero, products, story, steps, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [tall, square]
+    story: [side, overlay]
+    steps: [numbered, cards]
+    banner: [split, centered]
+  products: 8
+  photo_words: [coffee, coffee beans, cafe]
+
+food:
+  name: Food & groceries
+  keywords: [food, foods, grocery, groceries, organic, spices, masala, pickle, honey, rice, oil, ghee, snacks, dry fruits, nuts, farm, kirana, épicerie, lebensmittel, meal, meals, cooking, cooked, cloud kitchen, restaurant, takeaway, food delivery, tiffin, catering, biryani, pizza, burger, burgers, curry, thali, dosa, momos, home food, home-cooked]
+  tones: [light]
+  accents: ['#2e7d32', '#c0392b', '#d35400', '#6d8b3a', '#8e5a2b']
+  fonts: [lora_lato, fraunces_karla, dmserif_dmsans, outfit_inter, poppins_poppins]
+  shapes: [rounded, soft]
+  densities: [regular, airy]
+  photos: { ratios: ['1/1', '4/5'], frames: [plain] }
+  layouts:
+    - [hero, promises, categories, products, story, banner]
+    - [hero, products, promises, story, steps, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    categories: [tiles, strip]
+    story: [side, overlay]
+    steps: [numbered, cards]
+    banner: [split, centered]
+  products: 12
+  photo_words: [fresh food, farm]
+
+bakery:
+  name: Bakery & sweets
+  keywords: [bakery, cake, cakes, cookies, bread, pastry, sweets, mithai, chocolate, dessert, cupcake, patisserie, bäckerei]
+  tones: [light]
+  accents: ['#b5547a', '#c97b3a', '#8b4a2b', '#d9822b', '#7a3e5c']
+  fonts: [fraunces_karla, lora_lato, dmserif_dmsans, fredoka_nunito]
+  shapes: [rounded, soft, pill]
+  densities: [airy, regular]
+  photos: { ratios: ['1/1', '4/5'], frames: [plain, arch] }
+  layouts:
+    - [hero, products, story, promises, banner]
+    - [hero, promises, products, steps, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    story: [side, overlay]
+    steps: [cards, numbered]
+    banner: [centered, split]
+  products: 8
+  photo_words: [bakery, pastry]
+
+drinks:
+  name: Drinks & soda
+  keywords: [soda, drink, drinks, beverage, juice, kombucha, soft drink, cola, energy drink, smoothie, water, lemonade, limonade, getränke]
+  tones: [light, dark]
+  accents: ['#ff4f5a', '#ffb000', '#00a6a6', '#6c3cff', '#ff7a00', '#2bb673']
+  fonts: [rubik_rubik, fredoka_nunito, syne_inter, archivo_archivo, poppins_poppins]
+  shapes: [pill, rounded]
+  densities: [regular, compact]
+  photos: { ratios: ['4/5', '1/1'], frames: [plain] }
+  layouts:
+    - [hero, products, promises, banner, faq]
+    - [hero, promises, products, story, banner]
+  variants:
+    hero: [full_bleed, split]
+    promises: [strip, icons]
+    products: [tall, square]
+    story: [overlay, side]
+    banner: [centered, split]
+  products: 8
+  photo_words: [drink, summer]
+
+fashion:
+  name: Fashion & apparel
+  keywords: [fashion, clothing, clothes, apparel, hoodie, hoodies, t-shirt, tshirt, tees, streetwear, dress, dresses, saree, kurta, jeans, jacket, wear, boutique, mode, kleidung, moda]
+  tones: [light, dark]
+  accents: ['#111111', '#b23a48', '#2d3a8c', '#c8553d', '#3a5a40', '#8a6d3b']
+  fonts: [archivo_archivo, bebas_inter, anton_worksans, playfair_manrope, josefin_lato, syne_inter, manrope_manrope]
+  shapes: [sharp, soft]
+  densities: [regular, airy]
+  photos: { ratios: ['3/4', '4/5'], frames: [plain] }
+  layouts:
+    - [hero, products, categories, banner, story]
+    - [hero, categories, products, promises, banner]
+    - [hero, products, banner, promises]
+  variants:
+    hero: [full_bleed, split]
+    promises: [strip, icons]
+    products: [tall, square]
+    categories: [tiles, strip]
+    story: [overlay, side]
+    banner: [split, centered]
+  products: 12
+  photo_words: [fashion model, streetwear]
+
+shoes:
+  name: Shoes & sneakers
+  keywords: [shoes, shoe, sneakers, sneaker, footwear, boots, sandals, heels, slippers, chappals, running shoes, schuhe, zapatos]
+  tones: [light, dark]
+  accents: ['#ff5a1f', '#111111', '#2f6bff', '#c1121f', '#2a9d8f']
+  fonts: [bebas_inter, archivo_archivo, spacegrotesk_inter, outfit_inter, anton_worksans]
+  shapes: [sharp, soft, rounded]
+  densities: [regular, compact]
+  photos: { ratios: ['1/1', '4/5'], frames: [plain] }
+  layouts:
+    - [hero, products, categories, promises, banner]
+    - [hero, categories, products, banner, faq]
+  variants:
+    hero: [full_bleed, split]
+    promises: [strip, icons]
+    products: [square, tall]
+    categories: [strip, tiles]
+    banner: [split, centered]
+  products: 12
+  photo_words: [sneakers, shoes]
+
+bags:
+  name: Bags & accessories
+  keywords: [bag, bags, handbag, handbags, backpack, wallet, wallets, purse, leather, belts, luggage, tote, sunglasses, accessories, taschen]
+  tones: [light]
+  accents: ['#7b4b2a', '#111111', '#8a2c2c', '#2f4f4f', '#a67c52']
+  fonts: [playfair_manrope, cormorant_nunito, josefin_lato, marcellus_jost, manrope_manrope]
+  shapes: [sharp, soft]
+  densities: [airy, regular]
+  photos: { ratios: ['3/4', '4/5'], frames: [plain, arch] }
+  layouts:
+    - [hero, products, story, categories, banner]
+    - [hero, categories, products, promises, banner]
+  variants:
+    hero: [full_bleed, split]
+    promises: [strip, icons]
+    products: [tall, square]
+    categories: [tiles, strip]
+    story: [overlay, side]
+    banner: [split, centered]
+  products: 8
+  photo_words: [leather bag, lifestyle]
+
+jewellery:
+  name: Jewellery & watches
+  keywords: [jewellery, jewelry, jewels, gold, silver, diamond, ring, rings, necklace, earrings, bangles, watch, watches, schmuck, joyería, bijoux]
+  tones: [light, dark]
+  accents: ['#a8834d', '#7a1f3d', '#1f3a5f', '#8c6a3a', '#2e2e2e']
+  fonts: [marcellus_jost, cormorant_nunito, playfair_manrope, josefin_lato]
+  shapes: [sharp, soft]
+  densities: [airy]
+  photos: { ratios: ['1/1', '4/5'], frames: [arch, plain] }
+  layouts:
+    - [hero, promises, products, story, banner]
+    - [hero, products, categories, story, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    categories: [tiles, strip]
+    story: [side, overlay]
+    banner: [centered, split]
+  products: 8
+  photo_words: [jewellery, gold necklace]
+
+beauty:
+  name: Beauty & cosmetics
+  keywords: [beauty, cosmetics, makeup, skincare, skin care, serum, lipstick, perfume, fragrance, haircare, nail, salon, soap, ayurvedic, kosmetik]
+  tones: [light]
+  accents: ['#c06c84', '#b5838d', '#6d597a', '#e07a5f', '#5f7f6d']
+  fonts: [cormorant_nunito, playfair_manrope, marcellus_jost, josefin_lato, outfit_inter]
+  shapes: [rounded, soft, pill]
+  densities: [airy]
+  photos: { ratios: ['4/5', '1/1'], frames: [arch, plain] }
+  layouts:
+    - [hero, promises, products, story, steps, banner]
+    - [hero, products, categories, story, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [tall, square]
+    categories: [tiles, strip]
+    story: [side, overlay]
+    steps: [numbered, cards]
+    banner: [centered, split]
+  products: 8
+  photo_words: [skincare, cosmetics]
+
+health:
+  name: Health & wellness
+  keywords: [health, wellness, supplements, vitamins, protein, yoga, herbal, ayurveda, organic care, medicine, pharmacy, fitness food, gesundheit]
+  tones: [light]
+  accents: ['#2a9d8f', '#3a7d44', '#264653', '#6a994e', '#457b9d']
+  fonts: [outfit_inter, poppins_poppins, lora_lato, sora_inter]
+  shapes: [rounded, soft]
+  densities: [airy, regular]
+  photos: { ratios: ['1/1', '4/5'], frames: [plain, arch] }
+  layouts:
+    - [hero, promises, products, steps, faq, banner]
+    - [hero, products, story, promises, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    story: [side, overlay]
+    steps: [numbered, cards]
+    banner: [split, centered]
+  products: 8
+  photo_words: [wellness, healthy lifestyle]
+
+electronics:
+  name: Electronics & gadgets
+  keywords: [electronics, laptop, laptops, computer, pc, phone, phones, mobile, smartphone, gadgets, headphones, earbuds, camera, tablet, gaming, console, accessories tech, elektronik]
+  tones: [light, dark]
+  accents: ['#2f6bff', '#00b894', '#6c5ce7', '#ff6b00', '#111827', '#e11d48']
+  fonts: [spacegrotesk_inter, sora_inter, manrope_manrope, outfit_inter]
+  shapes: [soft, rounded, sharp]
+  densities: [compact, regular]
+  photos: { ratios: ['1/1'], frames: [plain] }
+  layouts:
+    - [hero, categories, products, promises, faq]
+    - [hero, products, categories, banner, faq]
+    - [hero, promises, products, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [strip, icons]
+    products: [square, tall]
+    categories: [strip, tiles]
+    banner: [split, centered]
+  products: 12
+  photo_words: [technology, laptop]
+
+home:
+  name: Home & furniture
+  keywords: [home, furniture, decor, décor, interior, sofa, chair, table, lamp, lighting, bedding, curtains, rugs, carpet, kitchen, cookware, plants, möbel]
+  tones: [light]
+  accents: ['#8a6d3b', '#3a5a40', '#a0522d', '#4a5759', '#b07d62']
+  fonts: [fraunces_karla, dmserif_dmsans, manrope_manrope, cormorant_nunito, outfit_inter]
+  shapes: [soft, sharp]
+  densities: [airy, regular]
+  photos: { ratios: ['4/5', '1/1'], frames: [plain, arch] }
+  layouts:
+    - [hero, categories, products, story, banner]
+    - [hero, products, story, promises, banner]
+  variants:
+    hero: [full_bleed, split]
+    promises: [icons, strip]
+    products: [tall, square]
+    categories: [tiles, strip]
+    story: [overlay, side]
+    banner: [split, centered]
+  products: 8
+  photo_words: [interior, living room]
+
+toys:
+  name: Toys & kids
+  keywords: [toys, toy, kids, children, baby, babies, games, puzzles, dolls, lego, school, nursery, spielzeug, juguetes]
+  tones: [light]
+  accents: ['#ff6b6b', '#4d96ff', '#ffb703', '#2ec4b6', '#9b5de5']
+  fonts: [fredoka_nunito, baloo_nunito, rubik_rubik, poppins_poppins]
+  shapes: [pill, rounded]
+  densities: [regular]
+  photos: { ratios: ['1/1'], frames: [plain] }
+  layouts:
+    - [hero, categories, products, promises, banner]
+    - [hero, promises, products, steps, faq]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    categories: [tiles, strip]
+    steps: [cards, numbered]
+    banner: [centered, split]
+  products: 12
+  photo_words: [toys, kids playing]
+
+pets:
+  name: Pets
+  keywords: [pet, pets, dog, dogs, cat, cats, pet food, dog food, aquarium, bird, puppy, kitten, haustier]
+  tones: [light]
+  accents: ['#e76f51', '#2a9d8f', '#f4a261', '#6a4c93', '#3d5a80']
+  fonts: [fredoka_nunito, poppins_poppins, outfit_inter, rubik_rubik]
+  shapes: [rounded, pill]
+  densities: [regular]
+  photos: { ratios: ['1/1', '4/5'], frames: [plain, arch] }
+  layouts:
+    - [hero, categories, products, promises, banner]
+    - [hero, products, story, faq, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    categories: [tiles, strip]
+    story: [side, overlay]
+    banner: [centered, split]
+  products: 8
+  photo_words: [happy dog, pets]
+
+sports:
+  name: Sports & fitness
+  keywords: [sports, sport, fitness, gym, cricket, football, bat, bats, cycling, bicycle, running, outdoor, camping, trekking, yoga mat, sportswear]
+  tones: [dark, light]
+  accents: ['#e63946', '#00b4d8', '#ffbe0b', '#2b9348', '#ff5400']
+  fonts: [bebas_inter, archivo_archivo, spacegrotesk_inter, anton_worksans]
+  shapes: [sharp, soft]
+  densities: [compact, regular]
+  photos: { ratios: ['4/5', '1/1'], frames: [plain] }
+  layouts:
+    - [hero, categories, products, banner, promises]
+    - [hero, products, promises, banner, faq]
+  variants:
+    hero: [full_bleed, split]
+    promises: [strip, icons]
+    products: [tall, square]
+    categories: [strip, tiles]
+    banner: [split, centered]
+  products: 12
+  photo_words: [athlete, sport]
+
+books:
+  name: Books & stationery
+  keywords: [books, book, bookstore, novels, stationery, notebooks, pens, journals, comics, magazines, bücher, libros, librairie]
+  tones: [light]
+  accents: ['#7f1d1d', '#1e3a5f', '#3f6212', '#9a3412', '#4a044e']
+  fonts: [baskerville_source, playfair_manrope, lora_lato, dmserif_dmsans]
+  shapes: [sharp, soft]
+  densities: [regular, airy]
+  photos: { ratios: ['3/4', '4/5'], frames: [plain] }
+  layouts:
+    - [hero, products, categories, story, banner]
+    - [hero, categories, products, text, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [strip, icons]
+    products: [tall, square]
+    categories: [strip, tiles]
+    story: [side, overlay]
+    banner: [split, centered]
+  products: 12
+  photo_words: [books, reading]
+
+handmade:
+  name: Art & handmade
+  keywords: [handmade, handcrafted, crafts, craft, art, artist, paintings, pottery, ceramics, candles, macrame, embroidery, handloom, artisan, prints, posters]
+  tones: [light]
+  accents: ['#bc6c25', '#606c38', '#9d4edd', '#c44536', '#457b9d']
+  fonts: [fraunces_karla, syne_inter, dmserif_dmsans, cormorant_nunito, lora_lato]
+  shapes: [soft, sharp, rounded]
+  densities: [airy]
+  photos: { ratios: ['4/5', '1/1'], frames: [plain, arch] }
+  layouts:
+    - [hero, story, products, steps, banner]
+    - [hero, products, story, promises, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [tall, square]
+    story: [side, overlay]
+    steps: [numbered, cards]
+    banner: [split, centered]
+  products: 8
+  photo_words: [handmade, artisan workshop]
+
+flowers:
+  name: Flowers & gifts
+  keywords: [flowers, flower, florist, bouquet, roses, gifts, gift, hampers, gift box, plants, cards, occasions, blumen, flores]
+  tones: [light]
+  accents: ['#c9184a', '#6a4c93', '#2d6a4f', '#e07a5f', '#b5838d']
+  fonts: [cormorant_nunito, playfair_manrope, fraunces_karla, marcellus_jost]
+  shapes: [rounded, soft]
+  densities: [airy]
+  photos: { ratios: ['4/5', '1/1'], frames: [arch, plain] }
+  layouts:
+    - [hero, products, categories, promises, banner]
+    - [hero, promises, products, story, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [tall, square]
+    categories: [tiles, strip]
+    story: [side, overlay]
+    banner: [centered, split]
+  products: 8
+  photo_words: [flowers, bouquet]
+
+general:
+  name: General store
+  keywords: []
+  tones: [light]
+  accents: ['#2f6bff', '#111827', '#0f766e', '#b91c1c', '#7c3aed', '#c2410c']
+  fonts: [outfit_inter, manrope_manrope, poppins_poppins, dmserif_dmsans, sora_inter]
+  shapes: [soft, rounded, sharp]
+  densities: [regular, airy]
+  photos: { ratios: ['1/1', '4/5'], frames: [plain] }
+  layouts:
+    - [hero, promises, products, categories, banner]
+    - [hero, products, story, promises, banner]
+  variants:
+    hero: [split, full_bleed]
+    promises: [icons, strip]
+    products: [square, tall]
+    categories: [tiles, strip]
+    story: [side, overlay]
+    banner: [split, centered]
+  products: 8
+  photo_words: [shop]

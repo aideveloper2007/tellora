@@ -16,6 +16,11 @@
 #   'ai_colors'    => { 'primary' => '#1a1f3a', 'accent' => '#d4af37', ... }
 #                     (the AI's colours for the design, to see when a refinement changes them)
 #   'page_layout'  => [{ 'type' => 'hero' }, ...]  the order and settings of the sections (PageLayout)
+#   'design'       => { 'tokens' => {...}, 'family' => ..., ... }  the store's own design (DesignEngine):
+#                     palette, fonts and shapes made for its products, unique among the stores
+#
+# The style family is chosen by the store's design (its category), or by the AI when there
+# is no design. Stores moved from another platform keep their own colour and fonts instead.
 # Photos are ThemeImage records with sections plan_hero, plan_story, plan_banner.
 class PagePlan
   REQUEST_TIMEOUT = 150 # seconds
@@ -40,7 +45,7 @@ class PagePlan
     def apply!(theme:, store:, description:, previous_theme: nil, imported: nil, colors: nil)
       colors = clean_colors(colors)
       if reuse_from(previous_theme, theme, colors)
-        StyleFamily.install!(store, family_of(theme), brand: brand_of(theme))
+        StyleFamily.install!(store, family_of(theme), brand: brand_of(theme), design: DesignEngine::Spec.for(theme))
         return read(theme)
       end
 
@@ -58,11 +63,16 @@ class PagePlan
       end
 
       plan = normalize(raw, store_name: store.name)
-      family = StyleFamily.resolve(raw['family'])
+      design = DesignEngine::StoreDesign.compose(store: store, description: description)
+      family = StyleFamily.known?(design&.dig('family')) ? design['family'] : StyleFamily.resolve(raw['family'])
       save(theme, family, plan)
+      if design
+        DesignEngine::Spec.save!(theme, design)
+        PageLayout.save!(theme, DesignEngine::StoreDesign.page_layout(design)) unless PageLayout.saved?(theme)
+      end
       remember_colors(theme, colors)
       attach_images(theme, raw['images'])
-      StyleFamily.install!(store, family)
+      StyleFamily.install!(store, family, design: design)
       plan
     end
 
@@ -82,14 +92,15 @@ class PagePlan
       StyleFamily.clean_brand(preference(theme, 'brand'))
     end
 
-    # Switch a store to another style family. Words, products, photos and brand stay the same.
+    # Switch a store to another style family. Words, products, photos, brand and the
+    # store's own design (colours, fonts, shapes) stay the same.
     def switch_family!(theme:, store:, family:)
       raise ArgumentError, "Unknown style: #{family}" unless StyleFamily.known?(family)
 
       plan = preference(theme, 'page_plan')
       brand = brand_of(theme)
       save(theme, family.to_s, plan.is_a?(Hash) ? plan : normalize({}, store_name: store.name), brand)
-      StyleFamily.install!(store, family.to_s, brand: brand)
+      StyleFamily.install!(store, family.to_s, brand: brand, design: DesignEngine::Spec.for(theme))
     end
 
     # New words for the current plan (builder chat), keeping family, brand and photos
@@ -265,6 +276,8 @@ class PagePlan
       save(theme, family, stored, brand)
       remember_colors(theme, colors)
       PageLayout.copy!(previous_theme, theme) # the owner's own section list (see PageLayout)
+      design = DesignEngine::Spec.for(previous_theme)
+      DesignEngine::Spec.save!(theme, design) if design # the store keeps its own design
       IMAGE_SLOTS.each do |slot|
         old = image(previous_theme, slot)
         next unless old&.image&.attached?
