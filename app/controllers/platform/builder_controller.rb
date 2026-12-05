@@ -17,26 +17,51 @@ module Platform
     # GET /tellora/builder
     def show
       @store_url = request.base_url
-      @current_family = current_family
+      theme = Spree::Store.find_by(id: @build.store_id)&.themes&.find_by(default: true)
+      @design_state = design_state(theme)
+      @design = @design_state == 'own' ? DesignEngine::StoreDesign.summary(theme) : nil
+      @design_state = 'none' if @design_state == 'own' && @design.nil?
     end
 
-    # POST /tellora/builder/style  { family: "editorial_luxury" }
-    # Switches the store to another designer style. Takes about a second: no AI involved.
+    # POST /tellora/builder/style  The store's own design, changed by the owner. No AI, about a second.
+    #   { new_design: true }      another design made for the store (DesignEngine)
+    #   { colour: "#2f5d46" }     the owner's main colour; the palette is worked out from it
+    #   { fonts: "lora_lato" }    one of the font pairings offered for the store
+    #   { family: "warm_artisan" } older stores: switch the hand-built style family
+    # A store showing an uploaded or copied design goes back to a Tellora design on "New design".
     def style
-      family = params[:family].to_s
-      return render(json: { error: 'That style does not exist.' }, status: :unprocessable_entity) unless StyleFamily.known?(family)
-
       store = Spree::Store.find(@build.store_id)
       theme = store.themes.find_by(default: true)
       return render(json: { error: 'Your store has no design yet.' }, status: :conflict) unless theme.is_a?(Spree::Themes::GenAi)
 
-      CustomDesign.remove!(theme)
-      MirrorDesign.remove!(store, theme)
-      PagePlan.switch_family!(theme: theme, store: store, family: family)
-      render json: { family: family, name: StyleFamily::FAMILIES.dig(family, :name) }
+      message =
+        if params[:new_design].present?
+          CustomDesign.remove!(theme)
+          MirrorDesign.remove!(store, theme)
+          DesignEngine::StoreDesign.redesign!(store.code)
+          theme.reload
+          'Your store has a new design: new colours, fonts and shapes. Your products, text and photos are unchanged.'
+        elsif params[:colour].present?
+          DesignEngine::StoreDesign.recolour!(store: store, theme: theme, accent: params[:colour].to_s.strip)
+          'Done. The new colour is on every page of your store.'
+        elsif params[:fonts].present?
+          pair = DesignEngine::StoreDesign.refont!(store: store, theme: theme, fonts: params[:fonts].to_s)
+          "Done. Your store now uses #{pair[:display] == pair[:body] ? pair[:display] : "#{pair[:display]} and #{pair[:body]}"}."
+        elsif StyleFamily.known?(params[:family].to_s)
+          CustomDesign.remove!(theme)
+          MirrorDesign.remove!(store, theme)
+          PagePlan.switch_family!(theme: theme, store: store, family: params[:family].to_s)
+          "Your store now uses the #{StyleFamily::FAMILIES.dig(params[:family].to_s, :name)} style."
+        else
+          return render(json: { error: 'Choose what to change.' }, status: :unprocessable_entity)
+        end
+
+      render json: { message: message, design: DesignEngine::StoreDesign.summary(theme) }
+    rescue DesignEngine::StoreDesign::Refused => e
+      render json: { error: e.message }, status: :unprocessable_entity
     rescue StandardError => e
-      Rails.logger.error("[Builder] style switch failed: #{e.class} - #{e.message}")
-      render json: { error: 'The style could not be changed. Please try again.' }, status: :internal_server_error
+      Rails.logger.error("[Builder] design change failed: #{e.class} - #{e.message}")
+      render json: { error: 'The design could not be changed. Please try again.' }, status: :internal_server_error
     end
 
     # POST /tellora/builder/design  (multipart: file = .zip of the site, or one .html file)
@@ -143,11 +168,17 @@ module Platform
       @build.updated_at.nil? || @build.updated_at < LOST_AFTER.ago
     end
 
-    def current_family
-      theme = Spree::Store.find_by(id: @build.store_id)&.themes&.find_by(default: true)
+    # What the Design panel shows:
+    #   custom  the owner's uploaded HTML is the home page
+    #   copied  the design copied from the owner's old store ("Move my store")
+    #   own     the store's own Tellora design (colours, fonts and shapes can be changed)
+    #   none    an older store without a design of its own yet
+    def design_state(theme)
+      return 'none' unless theme
       return 'custom' if CustomDesign.for(theme)
+      return 'copied' if MirrorDesign.for(theme)
 
-      (theme && PagePlan.family_of(theme)) || StyleFamily::DEFAULT
+      DesignEngine::Spec.for(theme) ? 'own' : 'none'
     end
 
     def load_build

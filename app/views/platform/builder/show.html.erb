@@ -10,7 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link href="<%= StyleFamily.all_fonts_url %>" rel="stylesheet">
+  <% Array(@design && @design['pairings']).each do |pair| %>
+    <link href="<%= pair['url'] %>" rel="stylesheet">
+  <% end %>
   <style>
     :root {
       --ink: #18163a; --ink-soft: #2c2a57; --paper: #ffffff; --mist: #f1f2f7; --line: #dadce8;
@@ -65,20 +67,37 @@
     .composer-box:focus-within { border-color: var(--marigold); }
     .composer textarea { flex: 1; border: 0; outline: none; resize: none; font: 400 0.95rem/1.45 var(--font-body); color: var(--ink); padding: 0.45rem 0.55rem; min-height: 2.8rem; max-height: 8rem; background: transparent; }
 
-    /* Style picker */
+    /* Design panel: the store's own design */
     .styles { padding: 1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--line); }
     .styles-label { margin: 0 0 0.55rem; font-weight: 600; font-size: 0.9rem; }
-    .style-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
-    .style-card { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.4rem; border: 2px solid var(--line); border-radius: 10px; background: var(--paper); cursor: pointer; text-align: left; font: inherit; color: var(--ink); transition: border-color 0.15s; }
-    .style-card:hover { border-color: var(--muted); }
-    .style-card[aria-checked="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-    .style-card:disabled { cursor: wait; opacity: 0.6; }
-    .style-sample { position: relative; display: flex; align-items: flex-end; justify-content: space-between; height: 3.2rem; padding: 0.35rem 0.5rem; border-radius: 6px; background: var(--sw-bg); color: var(--sw-ink); overflow: hidden; }
-    .style-sample .aa { font-family: var(--sw-font); font-size: 1.55rem; line-height: 1; }
-    .style-sample .dots { display: flex; gap: 0.2rem; }
-    .style-sample .dots i { width: 0.6rem; height: 0.6rem; border-radius: 50%; }
-    .style-name { font-size: 0.78rem; font-weight: 600; line-height: 1.2; padding: 0 0.15rem 0.1rem; }
-    .style-hint { margin: 0.55rem 0 0; font-size: 0.82rem; color: var(--muted); }
+    .design-card { display: flex; align-items: center; gap: 0.75rem; padding: 0.45rem; border: 2px solid var(--ink); border-radius: 10px; }
+    .design-sample { flex: none; display: flex; align-items: flex-end; justify-content: space-between; width: 4.6rem; height: 3.2rem; padding: 0.35rem 0.45rem; border-radius: 6px; background: var(--d-bg); color: var(--d-ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }
+    .design-sample .aa { font-family: var(--d-font); font-size: 1.5rem; line-height: 1; }
+    .design-sample .dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--d-accent); }
+    .design-text { margin: 0; min-width: 0; font-size: 0.82rem; line-height: 1.35; color: var(--muted); }
+    .design-text strong { display: block; color: var(--ink); font-weight: 600; font-size: 0.9rem; }
+    .design-actions { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
+    .design-actions button, .design-main { flex: 1; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+    .design-actions button:hover, .design-main:hover { border-color: var(--ink); }
+    .design-actions button[aria-expanded="true"] { border-color: var(--ink); background: var(--mist); }
+    .design-main { display: block; width: 100%; margin-top: 0.6rem; border-color: var(--ink); }
+    .styles button:disabled, .styles input:disabled { cursor: wait; opacity: 0.6; }
+    .design-pane { margin-top: 0.6rem; }
+    .design-pane[hidden] { display: none; }
+    .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+    .swatch { width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+    .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+    .swatch-own { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .swatch-own input { width: 1.9rem; height: 1.9rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: none; cursor: pointer; }
+    .swatch-own input::-webkit-color-swatch-wrapper { padding: 0; }
+    .swatch-own input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+    .swatch-own input::-moz-color-swatch { border: 0; border-radius: 50%; }
+    .font-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+    .font-option { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.45rem 0.55rem; border: 2px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+    .font-option:hover { border-color: var(--muted); }
+    .font-option[aria-pressed="true"] { border-color: var(--ink); }
+    .font-option .aa { font-family: var(--f); font-size: 1.3rem; line-height: 1.1; }
+    .font-option small { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .own-design { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--line); border-radius: 10px; }
     .own-design[data-active="true"] { border-style: solid; border-color: var(--ink); }
     .own-design-text { margin: 0; font-size: 0.82rem; line-height: 1.35; color: var(--muted); }
@@ -120,27 +139,15 @@
   <div class="workspace">
     <section class="chat" aria-label="Design assistant">
       <div class="styles">
-        <p class="styles-label" id="styles-label">Style</p>
-        <div class="style-cards" role="radiogroup" aria-labelledby="styles-label">
-          <% StyleFamily::FAMILIES.each do |key, family| %>
-            <button type="button" class="style-card" role="radio" data-family="<%= key %>" data-name="<%= family[:name] %>" data-summary="<%= family[:summary] %>" aria-checked="<%= key == @current_family %>"
-                    style="--sw-bg: <%= family[:swatch][:background] %>; --sw-ink: <%= family[:swatch][:ink] %>; --sw-font: <%= family[:swatch][:display] %>;">
-              <span class="style-sample" aria-hidden="true">
-                <span class="aa">Aa</span>
-                <span class="dots"><i style="background: <%= family[:swatch][:ink] %>"></i><i style="background: <%= family[:swatch][:accent] %>"></i></span>
-              </span>
-              <span class="style-name"><%= family[:name] %></span>
-            </button>
-          <% end %>
-        </div>
-        <p class="style-hint" id="style-hint"><%= @current_family == 'custom' ? 'Your own design is in use. Pick a style above to go back to a Tellora design.' : StyleFamily::FAMILIES.dig(@current_family, :summary) %></p>
+        <p class="styles-label">Design</p>
+        <div id="design-panel" aria-live="polite"></div>
 
-        <div class="own-design" id="own-design" data-active="<%= @current_family == 'custom' %>">
+        <div class="own-design" id="own-design" data-active="<%= @design_state == 'custom' %>">
           <p class="own-design-text">
             <strong>Have your own design?</strong>
             Upload your designer's HTML: a .zip of the site folder, or one .html file (up to 60 MB).
           </p>
-          <button type="button" class="own-design-button" id="own-design-button"><%= @current_family == 'custom' ? 'Upload new version' : 'Upload HTML' %></button>
+          <button type="button" class="own-design-button" id="own-design-button"><%= @design_state == 'custom' ? 'Upload new version' : 'Upload HTML' %></button>
           <input type="file" id="own-design-file" accept=".zip,.html,.htm,application/zip,text/html" hidden>
         </div>
       </div>
@@ -274,50 +281,157 @@
         b.addEventListener('click', function () { requestChange(b.textContent); });
       });
 
-      // Style picker: switch the store's designer style (no AI, about a second)
-      var styleCards = document.querySelectorAll('.style-card');
-      var styleHint = document.getElementById('style-hint');
-      styleCards.forEach(function (card) {
-        card.addEventListener('click', function () {
-          if (busy || card.getAttribute('aria-checked') === 'true') return;
-          setBusy(true);
-          styleCards.forEach(function (c) { c.disabled = true; });
-          frameWrap.classList.add('is-updating');
-
-          fetch('/tellora/builder/style', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': csrf },
-            body: JSON.stringify({ family: card.dataset.family })
-          })
-            .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
-            .then(function (res) {
-              if (!res.ok) throw new Error(res.data.error || 'The style could not be changed.');
-              styleCards.forEach(function (c) { c.setAttribute('aria-checked', c === card ? 'true' : 'false'); });
-              styleHint.textContent = card.dataset.summary;
-              document.getElementById('own-design').dataset.active = 'false';
-              document.getElementById('own-design-button').textContent = 'Upload HTML';
-              frame.addEventListener('load', function onLoad() {
-                frame.removeEventListener('load', onLoad);
-                frameWrap.classList.remove('is-updating');
-                add('Your store now uses the ' + card.dataset.name + ' style. Your products, text and photos are unchanged.', 'msg-ai');
-                styleCards.forEach(function (c) { c.disabled = false; });
-                setBusy(false);
-              });
-              frame.src = '/?v=' + Date.now();
-            })
-            .catch(function (err) {
-              frameWrap.classList.remove('is-updating');
-              add(err.message || 'The style could not be changed. Please try again.', 'msg-error');
-              styleCards.forEach(function (c) { c.disabled = false; });
-              setBusy(false);
-            });
-        });
-      });
-
-      // Own design: the owner's HTML (.zip or .html) becomes the home page, exactly as made
       var ownBox = document.getElementById('own-design');
       var ownButton = document.getElementById('own-design-button');
+
+      // Design panel: the store's own design. Colour, fonts and "New design" take about a second (no AI).
+      var panel = document.getElementById('design-panel');
+      var designState = <%= raw json_escape(@design_state.to_json) %>;
+      var design = <%= raw json_escape(@design.to_json) %>;
+      var openPane = null;
+      var loadedFonts = {};
+
+      function el(tag, attrs, text) {
+        var node = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (key) {
+          if (key === 'style') Object.keys(attrs.style).forEach(function (p) { node.style.setProperty(p, attrs.style[p]); });
+          else node.setAttribute(key, attrs[key]);
+        });
+        if (text != null) node.textContent = text;
+        return node;
+      }
+
+      document.querySelectorAll('link[rel="stylesheet"]').forEach(function (l) { loadedFonts[l.getAttribute('href')] = true; });
+      function loadFont(url) {
+        if (!url || loadedFonts[url]) return;
+        loadedFonts[url] = true;
+        document.head.appendChild(el('link', { rel: 'stylesheet', href: url }));
+      }
+
+      function panelButtons() { return panel.querySelectorAll('button, input'); }
+
+      function renderPanel() {
+        panel.textContent = '';
+        if (designState !== 'own' || !design) {
+          var notes = {
+            custom: ['Your uploaded design is in use', 'Your own HTML is the home page. Choose a Tellora design to go back.', 'Use a Tellora design'],
+            copied: ['Your copied design is in use', 'The design from your old store is the home page. Choose a Tellora design to go back.', 'Use a Tellora design'],
+            none: ['Give your store its own design', 'Colours, fonts and shapes made for your products, different from every other store.', 'Make my design']
+          };
+          var note = notes[designState] || notes.none;
+          var info = el('p', { class: 'design-text' });
+          info.appendChild(el('strong', {}, note[0]));
+          info.appendChild(document.createTextNode(note[1]));
+          panel.appendChild(info);
+          var main = el('button', { type: 'button', class: 'design-main' }, note[2]);
+          main.addEventListener('click', function () {
+            if (designState !== 'none' && !window.confirm('Replace the design in use with a new Tellora design? Your products, text and photos stay.')) return;
+            change({ new_design: true });
+          });
+          panel.appendChild(main);
+          return;
+        }
+
+        var card = el('div', { class: 'design-card' });
+        var sample = el('span', { class: 'design-sample', 'aria-hidden': 'true', style: {
+          '--d-bg': design.background || '#ffffff', '--d-ink': design.ink || '#111111',
+          '--d-accent': design.accent || '#111111', '--d-font': "'" + design.display + "', Georgia, serif"
+        } });
+        sample.appendChild(el('span', { class: 'aa' }, 'Aa'));
+        sample.appendChild(el('span', { class: 'dot' }));
+        card.appendChild(sample);
+        var text = el('p', { class: 'design-text' });
+        text.appendChild(el('strong', {}, 'Your own design'));
+        text.appendChild(document.createTextNode(design.category + ' · ' + design.font_name));
+        card.appendChild(text);
+        panel.appendChild(card);
+
+        var actions = el('div', { class: 'design-actions' });
+        [['colours', 'Colour'], ['fonts', 'Fonts']].forEach(function (item) {
+          var b = el('button', { type: 'button', 'aria-expanded': String(openPane === item[0]), 'aria-controls': 'pane-' + item[0] }, item[1]);
+          b.addEventListener('click', function () { openPane = openPane === item[0] ? null : item[0]; renderPanel(); });
+          actions.appendChild(b);
+        });
+        var fresh = el('button', { type: 'button' }, 'New design');
+        fresh.addEventListener('click', function () { change({ new_design: true }); });
+        actions.appendChild(fresh);
+        panel.appendChild(actions);
+
+        var colours = el('div', { class: 'design-pane', id: 'pane-colours' });
+        colours.hidden = openPane !== 'colours';
+        var swatches = el('div', { class: 'swatches', role: 'group', 'aria-label': 'Main colour' });
+        (design.colours || []).forEach(function (hex) {
+          var s = el('button', { type: 'button', class: 'swatch', 'aria-label': 'Colour ' + hex, title: hex,
+                                 'aria-pressed': String(hex === design.accent), style: { background: hex } });
+          s.addEventListener('click', function () { if (hex !== design.accent) change({ colour: hex }); });
+          swatches.appendChild(s);
+        });
+        var own = el('label', { class: 'swatch-own' });
+        var picker = el('input', { type: 'color', value: design.accent || '#111111', 'aria-label': 'Choose your own colour' });
+        picker.addEventListener('change', function () { change({ colour: picker.value }); });
+        own.appendChild(picker);
+        own.appendChild(document.createTextNode('Your own'));
+        swatches.appendChild(own);
+        colours.appendChild(swatches);
+        panel.appendChild(colours);
+
+        var fonts = el('div', { class: 'design-pane', id: 'pane-fonts' });
+        fonts.hidden = openPane !== 'fonts';
+        var list = el('div', { class: 'font-list', role: 'group', 'aria-label': 'Fonts' });
+        (design.pairings || []).forEach(function (pair) {
+          loadFont(pair.url);
+          var option = el('button', { type: 'button', class: 'font-option', 'aria-pressed': String(pair.key === design.fonts), style: { '--f': pair.display } });
+          option.appendChild(el('span', { class: 'aa' }, 'Aa'));
+          option.appendChild(el('small', {}, pair.name));
+          option.addEventListener('click', function () { if (pair.key !== design.fonts) change({ fonts: pair.key }); });
+          list.appendChild(option);
+        });
+        fonts.appendChild(list);
+        panel.appendChild(fonts);
+      }
+
+      function change(body) {
+        if (busy) return;
+        setBusy(true);
+        panelButtons().forEach(function (b) { b.disabled = true; });
+        ownButton.disabled = true;
+        frameWrap.classList.add('is-updating');
+
+        fetch('/tellora/builder/style', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': csrf },
+          body: JSON.stringify(body)
+        })
+          .then(function (r) {
+            return r.json().catch(function () { return { error: 'The design could not be changed (error ' + r.status + ').' }; })
+                    .then(function (data) { return { ok: r.ok, data: data }; });
+          })
+          .then(function (res) {
+            if (!res.ok) throw new Error(res.data.error || 'The design could not be changed.');
+            if (res.data.design) { design = res.data.design; designState = 'own'; }
+            ownBox.dataset.active = 'false';
+            ownButton.textContent = 'Upload HTML';
+            frame.addEventListener('load', function onLoad() {
+              frame.removeEventListener('load', onLoad);
+              frameWrap.classList.remove('is-updating');
+              add(res.data.message, 'msg-ai');
+              ownButton.disabled = false;
+              setBusy(false);
+              renderPanel();
+            });
+            frame.src = '/?v=' + Date.now();
+          })
+          .catch(function (err) {
+            frameWrap.classList.remove('is-updating');
+            add(err.message || 'The design could not be changed. Please try again.', 'msg-error');
+            ownButton.disabled = false;
+            setBusy(false);
+            renderPanel();
+          });
+      }
+
+      // Own design: the owner's HTML (.zip or .html) becomes the home page, exactly as made
       var ownFile = document.getElementById('own-design-file');
       ownButton.addEventListener('click', function () { if (!busy) ownFile.click(); });
       ownFile.addEventListener('change', function () {
@@ -329,7 +443,7 @@
 
         setBusy(true);
         ownButton.disabled = true;
-        styleCards.forEach(function (c) { c.disabled = true; });
+        panelButtons().forEach(function (b) { b.disabled = true; });
         frameWrap.classList.add('is-updating');
         add('Adding your design (' + file.name + '). This takes up to a minute.', 'msg-ai');
 
@@ -347,8 +461,7 @@
           })
           .then(function (res) {
             if (!res.ok) throw new Error(res.data.error || 'Your design could not be added.');
-            styleCards.forEach(function (c) { c.setAttribute('aria-checked', 'false'); });
-            styleHint.textContent = 'Your own design is in use. Pick a style above to go back to a Tellora design.';
+            designState = 'custom';
             ownBox.dataset.active = 'true';
             ownButton.textContent = 'Upload new version';
             frame.addEventListener('load', function onLoad() {
@@ -356,8 +469,8 @@
               frameWrap.classList.remove('is-updating');
               add(res.data.message, 'msg-ai');
               ownButton.disabled = false;
-              styleCards.forEach(function (c) { c.disabled = false; });
               setBusy(false);
+              renderPanel();
             });
             frame.src = '/?v=' + Date.now();
           })
@@ -365,10 +478,12 @@
             frameWrap.classList.remove('is-updating');
             add(err.message || 'Your design could not be added. Please try again.', 'msg-error');
             ownButton.disabled = false;
-            styleCards.forEach(function (c) { c.disabled = false; });
             setBusy(false);
+            renderPanel();
           });
       });
+
+      renderPanel();
 
       document.querySelectorAll('[data-device]').forEach(function (b) {
         b.addEventListener('click', function () {
