@@ -7,6 +7,8 @@
 # designer-made style family (see PagePlan and StyleFamily). When a design is
 # refined in the builder, the plan and photos of the previous design are kept.
 #
+# The header menu and top bar (StoreNavigation) are carried over from the previous design.
+#
 # imported: for "Move my store" builds, what Tellora read from the owner's
 # existing store (their words, photos, colour and fonts). See PagePlan.apply!.
 class ThemeApplier
@@ -34,6 +36,15 @@ class ThemeApplier
     # (e.g. "make it blue"), its main colour becomes the store's accent colour
     PagePlan.apply!(theme: theme, store: @store, description: @prompt, previous_theme: previous, imported: @imported,
                     colors: data['colors'])
+
+    # Header menu and top bar: a new design keeps the owner's; a new store gets words from
+    # its page plan instead of Spree's "Welcome to my Store!" (the menu is set up once the
+    # store has its categories, see StoreProvisioner)
+    if previous
+      StoreNavigation.copy!(previous, theme)
+    else
+      StoreNavigation.set_announcement!(theme, StoreNavigation.plan_announcement(PagePlan.read(theme)))
+    end
 
     theme.update!(ready: true)
     @store.themes.where(default: true).where.not(id: theme.id).update_all(default: false)

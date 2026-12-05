@@ -2,11 +2,12 @@
 
 # Changes to the home page asked for in the builder chat: add, remove, move or change
 # sections, and the words of the existing sections ("add a categories section",
-# "show 16 products", "change the headline to ...").
+# "show 16 products", "change the headline to ..."), plus the header menu and the top bar
+# ("add Dresses to the menu", "remove Blog", "change the top bar to ...", "hide the top bar").
 #
 # The GenAI Theme API (POST /api/v1/page-edit) reads the request and the current page
 # and answers with one of:
-#   kind 'layout'      the new section list (and any new words): applied here, in seconds
+#   kind 'layout'      the new section list (and any new words, menu or top bar): applied here, in seconds
 #   kind 'design'      colours, fonts, mood: handled by the design AI as before
 #   kind 'both'        layout applied here, plus design_request for the design AI
 #   kind 'unsupported' something the page cannot do: reply says so
@@ -38,7 +39,8 @@ class PageEditor
     return { kind: 'design', design_request: feedback, reply: '', changed: false } if kind == 'design'
     return { kind: 'unsupported', reply: reply.presence || 'That is not something the page can do yet.', changed: false } if kind == 'unsupported'
 
-    changed = apply_layout(answer['sections'], feedback, sections) | apply_texts(answer['texts'], plan)
+    changed = apply_layout(answer['sections'], feedback, sections) | apply_texts(answer['texts'], plan) |
+              apply_menu(answer['menu']) | apply_announcement(answer['announcement'])
     @store.touch if changed
     {
       kind: kind,
@@ -63,7 +65,10 @@ class PageEditor
         sections: sections,
         texts: plan.slice(*TEXT_SECTIONS),
         categories: PageLayout.categories(@store).map { |t| { name: t.name.to_s, permalink: t.permalink.to_s } },
-        product_count: product_count
+        product_count: product_count,
+        menu: StoreNavigation.menu(@theme),
+        menu_editable: !StoreNavigation.blocks_menu?(@theme),
+        announcement: StoreNavigation.announcement(@theme)
       }.to_json,
       headers: { 'Content-Type' => 'application/json' },
       timeout: REQUEST_TIMEOUT
@@ -102,6 +107,20 @@ class PageEditor
 
     PagePlan.replace_plan!(@theme, clean)
     true
+  end
+
+  # The full new header menu, or nil when the menu is not changed
+  def apply_menu(items)
+    return false unless items.is_a?(Array)
+
+    StoreNavigation.replace_menu!(store: @store, theme: @theme, items: items)
+  end
+
+  # New top bar words ('' hides the bar), or nil when it is not changed
+  def apply_announcement(text)
+    return false if text.nil?
+
+    StoreNavigation.set_announcement!(@theme, text.to_s)
   end
 
   def product_count

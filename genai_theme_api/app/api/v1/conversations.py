@@ -476,6 +476,9 @@ class PageEditRequest(BaseModel):
     texts: dict = Field(default_factory=dict)
     categories: list[dict] = Field(default_factory=list)
     product_count: int = 0
+    menu: list[dict] = Field(default_factory=list)       # the header menu now: [{label, kind, target}]
+    menu_editable: bool = True                           # False: the menu was built in the admin page builder
+    announcement: str = Field("", max_length=500)        # the top bar's words now ('' = hidden)
 
 
 @router.post(
@@ -489,6 +492,7 @@ async def page_edit(request: PageEditRequest):
             page_editor.edit_page,
             request.request, request.store_name, request.description, request.sections,
             request.texts, request.categories, request.product_count,
+            request.menu, request.menu_editable, request.announcement,
         )
     except Exception as e:
         logger.error(f"Page edit failed: {e}", exc_info=True)

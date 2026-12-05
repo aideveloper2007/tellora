@@ -1,6 +1,7 @@
 """Page editor: turns a store owner's request in the builder chat into changes to
 their home page sections ("add a categories section", "show 16 products",
-"remove the story", "change the headline to ...").
+"remove the story", "change the headline to ..."), their header menu ("add Dresses to
+the menu", "remove Blog") and the top bar ("change the top bar to ...", "hide it").
 
 The answer is checked again by the Rails app (PageLayout, PagePlan) before it is
 saved, so this module only has to describe the change.
@@ -46,12 +47,18 @@ Categories in this store (name -> permalink):
 
 The store has {product_count} products.
 
+The header menu now (label | kind | target), top to bottom:
+{menu}
+{menu_note}
+The top bar (a thin line of text above the header) now says:
+\"\"\"{announcement}\"\"\"
+
 The owner asks:
 \"\"\"{request}\"\"\"
 
 Decide what kind of request this is:
-- "layout": add, remove, move or change sections, their settings, or the words of
-  hero/products/story/steps/banner. You can do it.
+- "layout": add, remove, move or change sections, their settings, the words of
+  hero/products/story/steps/banner, the header menu or the top bar. You can do it.
 - "design": only colours, fonts, style, mood, spacing, photos' look. Not for you.
 - "both": a layout part AND a design part. Do the layout part; put the design part,
   in the owner's words, in design_request.
@@ -74,6 +81,16 @@ Rules:
 - Reviews: only quotes the owner wrote in the request. Never invent reviews or names.
 - "texts" holds only fields you change, e.g. {{"hero": {{"title": "..."}}}}. Use the
   field names that already exist.
+- Header menu: only when the owner asks to change it. Return the COMPLETE new menu in "menu"
+  (max 7 items, top to bottom). Each item: {{"label": "...", "kind": "...", "target": "..."}} where
+  kind is "shop_all" (all products, target ""), "blog" (target ""), "category" (target = a
+  permalink from the category list), or "url" (target = a path on this store starting with "/",
+  e.g. "/contact", or a full https:// address). Keep the items the owner did not ask to change.
+  A category not in the list cannot be added: say so in reply. Leave "menu" null when the
+  menu is not changed.
+- Top bar: only when the owner asks. "announcement" = the new words (short, max 140 characters,
+  the owner's language), or "" to hide the bar. Leave it null when it is not changed. Never
+  promise offers, prices or delivery times the owner did not write.
 - reply: one or two friendly sentences to the owner saying exactly what you changed
   (or why not), in the owner's language. No markdown.
 
@@ -82,6 +99,8 @@ Answer with JSON only:
   "sections": [{{"type": "hero"}}, {{"type": "products", "count": 12, "title": "", "subtitle": ""}}],
   "texts": {{}},
   "design_request": "",
+  "menu": null,
+  "announcement": null,
   "reply": ""}}
 """
 
@@ -92,9 +111,17 @@ def _compact(value: Any, limit: int) -> str:
 
 
 def edit_page(request: str, store_name: str, description: str, sections: List[Dict[str, Any]],
-              texts: Dict[str, Any], categories: List[Dict[str, str]], product_count: int) -> Dict[str, Any]:
+              texts: Dict[str, Any], categories: List[Dict[str, str]], product_count: int,
+              menu: List[Dict[str, Any]] = None, menu_editable: bool = True,
+              announcement: str = "") -> Dict[str, Any]:
     """Ask Claude for the change. Returns the parsed JSON answer (checked again in Rails)."""
     llm = get_claude_llm()
+    menu_lines = "\n".join(
+        f"- {m.get('label', '')} | {m.get('kind', '')} | {m.get('target', '')}" for m in (menu or [])[:12]
+    ) or "(empty)"
+    menu_note = ("" if menu_editable else
+                 "NOTE: this menu was built in the store's admin page builder; you cannot change it here. "
+                 "If the owner asks, say they can change it in Admin > Storefront > Header.\n")
     category_lines = "\n".join(f"- {c.get('name', '')} -> {c.get('permalink', '')}" for c in categories[:40]) or "(none)"
     section_lines = "\n".join(f"{i + 1}. {json.dumps(s, ensure_ascii=False)}" for i, s in enumerate(sections)) or "(empty)"
     prompt = PROMPT.format(
@@ -105,6 +132,9 @@ def edit_page(request: str, store_name: str, description: str, sections: List[Di
         texts=_compact(texts, 4000),
         categories=category_lines,
         product_count=int(product_count or 0),
+        menu=menu_lines,
+        menu_note=menu_note,
+        announcement=(announcement or "(hidden)")[:300],
         request=(request or "")[:500],
     )
     message = llm._create_message(max_tokens=4000,
@@ -113,5 +143,9 @@ def edit_page(request: str, store_name: str, description: str, sections: List[Di
     answer = llm._parse_json(text)
     if not isinstance(answer, dict):
         raise ValueError("The page editor did not return an object")
-    logger.info(f"Page edit for '{store_name}': kind={answer.get('kind')} sections={len(answer.get('sections') or [])}")
+    if not menu_editable:
+        answer["menu"] = None
+    logger.info(f"Page edit for '{store_name}': kind={answer.get('kind')} sections={len(answer.get('sections') or [])} "
+                f"menu={'changed' if isinstance(answer.get('menu'), list) else 'same'} "
+                f"top bar={'changed' if answer.get('announcement') is not None else 'same'}")
     return answer

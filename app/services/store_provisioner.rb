@@ -203,6 +203,8 @@ class StoreProvisioner
       else
         SampleProductsGenerator.new(store: store, store_type: store_type).call
       end
+      # Now that the categories exist: header menu = Shop All + the store's categories
+      StoreNavigation.set_up!(store: store, theme: store.themes.find_by(default: true))
     end
     @build.complete_step!('products')
   end
