@@ -1,22 +1,34 @@
 <%# Home page of a store with a style family: the owner's own list of sections
     (PageLayout, changed from the builder chat), words from the page plan.
     Spree's layout adds the announcement bar, header, newsletter and footer around it.
-    The look comes from the store's style family stylesheet (public/families). %>
+    The look comes from the store's own design (public/design_engine/engine.css, with each
+    section in the variant its design chose), or from the style family stylesheet
+    (public/families) for older stores without a design of their own. %>
 <% plan = @page_plan %>
-<div class="tl-home tl-family-<%= @style_family.to_s.dasherize %>">
+<% design = (DesignEngine::Spec.for(current_genai_theme) rescue nil) %>
+<%# The variant of each section type in the store's design; only variants that exist %>
+<% variants = Array(design && design['sections']).each_with_object({}) do |entry, out|
+     next unless entry.is_a?(Hash)
+
+     type = entry['type'].to_s
+     variant = entry['variant'].to_s
+     out[type] ||= variant if DesignEngine::Recipes::VARIANTS.fetch(type, []).include?(variant)
+   end %>
+<% variants['collection'] ||= variants['products'] %>
+<div class="tl-home <%= design ? 'tl-design' : "tl-family-#{@style_family.to_s.dasherize}" %>">
   <% @sections.each_with_index do |section, index| %>
     <% data = @section_data[index] || {} %>
     <% type = section['type'] %>
     <% if type == 'hero' %>
-      <%= render 'storefront_sections/hero', hero: plan['hero'], image: @plan_images['hero'] %>
+      <%= render 'storefront_sections/hero', hero: plan['hero'], image: @plan_images['hero'], variant: variants['hero'] %>
     <% elsif type == 'promises' %>
-      <%= render 'storefront_sections/promise', promises: plan['promises'] %>
+      <%= render 'storefront_sections/promise', promises: plan['promises'], variant: variants['promises'] %>
     <% elsif type == 'products' %>
       <%= render 'storefront_sections/section_products', dom_id: "tl-s#{index}", products: data[:products] || [],
                  title: section['title'].presence || plan.dig('products', 'title'),
                  subtitle: section['title'].present? ? section['subtitle'] : (section['subtitle'].presence || plan.dig('products', 'subtitle')),
                  link_label: plan.dig('products', 'link_label'), link: spree.products_path,
-                 card_cta: plan.dig('products', 'card_cta') %>
+                 card_cta: plan.dig('products', 'card_cta'), variant: variants['products'] %>
     <% elsif type == 'collection' %>
       <% taxon = data[:taxon] %>
       <% if taxon %>
@@ -24,16 +36,16 @@
         <%= render 'storefront_sections/section_products', dom_id: "tl-s#{index}", products: data[:products] || [],
                    title: section['title'].presence || taxon.name, subtitle: section['subtitle'],
                    link_label: plan.dig('products', 'link_label'), link: taxon_link,
-                   card_cta: plan.dig('products', 'card_cta') %>
+                   card_cta: plan.dig('products', 'card_cta'), variant: variants['collection'] %>
       <% end %>
     <% elsif type == 'categories' %>
-      <%= render 'storefront_sections/categories', dom_id: "tl-s#{index}", section: section, categories: data[:categories] || [] %>
+      <%= render 'storefront_sections/categories', dom_id: "tl-s#{index}", section: section, categories: data[:categories] || [], variant: variants['categories'] %>
     <% elsif type == 'story' %>
-      <%= render 'storefront_sections/story', story: plan['story'], image: @plan_images['story'] %>
+      <%= render 'storefront_sections/story', story: plan['story'], image: @plan_images['story'], variant: variants['story'] %>
     <% elsif type == 'steps' %>
-      <%= render 'storefront_sections/steps', steps: plan['steps'] %>
+      <%= render 'storefront_sections/steps', steps: plan['steps'], variant: variants['steps'] %>
     <% elsif type == 'banner' %>
-      <%= render 'storefront_sections/banner', banner: plan['banner'], image: @plan_images['banner'] %>
+      <%= render 'storefront_sections/banner', banner: plan['banner'], image: @plan_images['banner'], variant: variants['banner'] %>
     <% elsif type == 'faq' %>
       <%= render 'storefront_sections/faq', dom_id: "tl-s#{index}", section: section %>
     <% elsif type == 'text' %>

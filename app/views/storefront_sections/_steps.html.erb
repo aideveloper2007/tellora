@@ -1,5 +1,5 @@
-<%# A short numbered sequence (how it is made, how ordering works). locals: steps %>
-<section class="tl-section tl-steps" aria-labelledby="tl-steps-title">
+<%# A short numbered sequence (how it is made, how ordering works). locals: steps, variant (optional: numbered | cards, from the store's design) %>
+<section class="tl-section tl-steps tl-steps--<%= local_assigns[:variant].presence || 'numbered' %>" aria-labelledby="tl-steps-title">
   <div class="tl-wrap">
     <div class="tl-head"><h2 id="tl-steps-title"><%= steps['title'] %></h2></div>
     <ol class="tl-steps-list">

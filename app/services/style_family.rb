@@ -10,9 +10,12 @@
 # "custom code in <head>" field, inside marker comments. Anything the owner has
 # written in that field outside the markers is kept untouched.
 #
-# Every store built by Tellora also gets its own design on top of the family
-# (DesignEngine::StoreDesign): a whole palette, a font pairing and corner shapes made for
-# its products, so no two stores look alike. The family keeps the layout.
+# Every store built by Tellora has its own design (DesignEngine::StoreDesign): palette,
+# font pairing, corner shapes, spacing, photo shape and a variant per home page section,
+# made for its products, so no two stores look alike. A store with a design does not use
+# a family stylesheet at all: it gets the engine stylesheet (public/design_engine/engine.css)
+# and its design as --de-* variables. Older stores without a design keep their family
+# until the owner chooses "New design" in the builder.
 #
 # A store moved from another platform, or one whose owner asked for a colour in the
 # builder ("make it blue"), also gets its own brand on top: accent colour and fonts
@@ -60,10 +63,9 @@ class StyleFamily
     }
   }.freeze
 
-  # Corner shapes of a design: cards and fields / buttons
-  SHAPE_RADIUS = {
-    'sharp' => %w[0px 0px], 'soft' => %w[6px 8px], 'rounded' => %w[12px 999px], 'pill' => %w[14px 999px]
-  }.freeze
+  # The engine stylesheet every store with a design of its own uses (bump after changing it)
+  ENGINE_CSS = '/design_engine/engine.css'
+  ENGINE_CSS_VERSION = 1
 
   DEFAULT = 'warm_artisan'
 
@@ -89,7 +91,8 @@ class StyleFamily
       known?(key) ? key.to_s : DEFAULT
     end
 
-    # The HTML placed in <head> for a family, plus the store's own design and brand (if any)
+    # The HTML placed in <head>: the store's own design (engine stylesheet + its variables),
+    # or for older stores the family stylesheet; then the store's brand (if any) on top.
     def head_code(key, brand: nil, design: nil)
       key = resolve(key)
       family = FAMILIES.fetch(key)
@@ -97,13 +100,17 @@ class StyleFamily
       lines = [
         START_MARK,
         %(<link rel="preconnect" href="https://fonts.googleapis.com">),
-        %(<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>),
-        # the family's own fonts, unless the store's design brings its own
-        (%(<link rel="stylesheet" href="#{family[:fonts]}">) unless design.is_a?(Hash) && design['tokens'].is_a?(Hash)),
-        %(<link rel="stylesheet" href="/families/#{key}.css?v=#{family[:version]}">)
-      ].compact
-      lines.concat(design_code(family, design)) if design.is_a?(Hash)
-      lines.concat(brand_code(family, brand)) if brand.present?
+        %(<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>)
+      ]
+      own = design.is_a?(Hash) ? design_code(design) : []
+      if own.any?
+        lines.concat(own)
+        lines.concat(design_brand_code(design, brand)) if brand.present?
+      else
+        lines << %(<link rel="stylesheet" href="#{family[:fonts]}">)
+        lines << %(<link rel="stylesheet" href="/families/#{key}.css?v=#{family[:version]}">)
+        lines.concat(brand_code(family, brand)) if brand.present?
+      end
       lines << END_MARK
       lines.join("\n")
     end
@@ -153,72 +160,143 @@ class StyleFamily
       "https://fonts.googleapis.com/css2?#{families.uniq.join('&')}&display=swap"
     end
 
+    # The family stylesheet in use, or 'design' for a store using its own design
     def installed_key(store)
-      store.storefront_custom_code_head.to_s[%r{/families/([a-z_]+)\.css}, 1]
+      code = store.storefront_custom_code_head.to_s
+      return 'design' if code.include?(ENGINE_CSS)
+
+      code[%r{/families/([a-z_]+)\.css}, 1]
     end
 
     private
 
-    # The store's own design (DesignEngine): its fonts and its whole palette and shapes, on
-    # top of the family's variables and Spree's own, so every page (home, listing, product,
-    # cart, checkout, account) uses it. Every value is checked again here: only hex colours,
-    # known font pairings and known shapes reach the page.
-    def design_code(family, design)
-      tokens = design['tokens'].is_a?(Hash) ? design['tokens'] : {}
-      palette = tokens['palette'].is_a?(Hash) ? tokens['palette'] : {}
-      colors = %w[background surface muted ink ink_soft line accent accent_dark on_accent accent_soft].to_h do |role|
-        value = palette[role].to_s.downcase
-        [role, value.match?(HEX_COLOR) ? value : nil]
-      end
-      return [] unless colors.values_at('background', 'ink', 'accent', 'on_accent').all?
+    # The store's own design (DesignEngine) as the engine stylesheet plus its values as
+    # --de-* variables, and Spree's own variables pointing at them, so every page (home,
+    # listing, product, cart, checkout, account) uses it. Every value is checked again
+    # here: only hex colours, known font pairings, shapes, spacings and photo shapes reach
+    # the page. [] when the design is not usable (the store then keeps its family).
+    def design_code(design)
+      vars = design_variables(design)
+      return [] unless vars
 
-      colors['surface'] ||= colors['background']
-      colors['muted'] ||= colors['surface']
-      colors['ink_soft'] ||= colors['ink']
-      colors['line'] ||= mix(colors['ink'], colors['background'], 0.85)
-      colors['accent_dark'] ||= shade(colors['accent'], 0.82)
-      colors['accent_soft'] ||= mix(colors['accent'], colors['background'], 0.85)
-      colors['decor'] = mix(colors['accent'], colors['background'], 0.45)
-      colors['footer_text'] = mix(colors['ink'], colors['background'], 0.8)
-      colors['footer_line'] = mix(colors['ink'], colors['background'], 0.18)
-
-      font = DesignEngine::Typography.find(tokens['fonts'])
-      display = DesignEngine::Typography.stack(font[:display], :display)
-      body = DesignEngine::Typography.stack(font[:body], :body)
-      card_radius, button_radius = SHAPE_RADIUS[tokens['shape'].to_s] || SHAPE_RADIUS['soft']
-      r, g, b = rgb(colors['accent'])
-
-      accent_var = "var(#{family[:vars][:accent]})"
-      accent_dark_var = "var(#{family[:vars][:accent_dark]})"
-      rules = family[:palette].map { |role, var| "#{var}: #{colors[role]};" }
-      rules << "#{family[:vars][:display]}: #{display};"
-      rules << "#{family[:vars][:body]}: #{body};"
-      {
-        '--primary' => accent_var, '--accent' => colors['muted'], '--accent-100' => colors['surface'],
-        '--neutral' => colors['ink_soft'], '--background' => colors['background'], '--text' => colors['ink'],
-        '--border-default-color' => colors['line'], '--border-default-radius' => card_radius,
-        '--button' => accent_var, '--button-rgb' => "#{r}, #{g}, #{b}", '--button-text' => colors['on_accent'],
-        '--button-hover' => accent_dark_var, '--button-hover-text' => colors['on_accent'],
-        '--button-border-radius' => button_radius,
-        '--secondary-button-text' => colors['ink'], '--secondary-button-hover' => colors['ink'],
-        '--secondary-button-hover-text' => colors['background'],
-        '--input' => colors['line'], '--input-bg' => colors['surface'], '--input-text' => colors['ink'],
-        '--input-border-radius' => card_radius,
-        '--neutral-50' => mix(colors['ink'], colors['background'], 0.96), '--neutral-100' => colors['muted'],
-        '--neutral-200' => colors['line'], '--neutral-300' => mix(colors['ink'], colors['background'], 0.72),
-        '--neutral-400' => mix(colors['ink'], colors['background'], 0.55), '--neutral-500' => mix(colors['ink'], colors['background'], 0.42),
-        '--neutral-600' => colors['ink_soft'], '--neutral-700' => mix(colors['ink'], colors['background'], 0.2),
-        '--neutral-800' => mix(colors['ink'], colors['background'], 0.1), '--neutral-900' => colors['ink'],
-        '--font-body' => body
-      }.each { |var, value| rules << "#{var}: #{value} !important;" }
-
+      font = DesignEngine::Typography.find(design.dig('tokens', 'fonts'))
+      rules = vars.map { |var, value| "#{var}: #{value};" }
+      spree_variables.each { |var, value| rules << "#{var}: #{value} !important;" }
+      r, g, b = rgb(vars['--de-accent'])
+      rules << "--button-rgb: #{r}, #{g}, #{b} !important;"
       [
         %(<link rel="stylesheet" href="#{DesignEngine::Typography.fonts_url(font)}">),
+        %(<link rel="stylesheet" href="#{ENGINE_CSS}?v=#{ENGINE_CSS_VERSION}">),
         "<style>:root { #{rules.join(' ')} }</style>"
       ]
     rescue StandardError => e
       Rails.logger.warn("[StyleFamily] design not used: #{e.class} - #{e.message}")
       []
+    end
+
+    # The design's values for engine.css, or nil when its colours are missing
+    def design_variables(design)
+      tokens = design['tokens'].is_a?(Hash) ? design['tokens'] : {}
+      palette = tokens['palette'].is_a?(Hash) ? tokens['palette'] : {}
+      c = %w[background surface muted ink ink_soft line accent accent_dark on_accent accent_soft link].to_h do |role|
+        value = palette[role].to_s.downcase
+        [role, value.match?(HEX_COLOR) ? value : nil]
+      end
+      return nil unless c.values_at('background', 'ink', 'accent', 'on_accent').all?
+
+      bg = c['background']
+      ink = c['ink']
+      c['surface'] ||= bg
+      c['muted'] ||= mix(bg, ink, 0.04)
+      c['ink_soft'] ||= mix(ink, bg, 0.35)
+      c['line'] ||= mix(ink, bg, 0.85)
+      c['accent_dark'] ||= shade(c['accent'], 0.82)
+      c['accent_soft'] ||= mix(c['accent'], bg, 0.85)
+      c['link'] ||= DesignEngine::Palette.readable(c['accent'], bg, 4.5)
+      dark = palette['tone'].to_s == 'dark'
+
+      # The dark band (top bar, banner, footer): the page's ink on a light store,
+      # a deeper shade of the page on a dark one
+      band = dark ? mix(bg, '#000000', 0.35) : ink
+      band_text = dark ? ink : bg
+      band_soft = DesignEngine::Palette.readable(mix(band_text, band, 0.22), band, 4.5)
+      band_line = mix(band, band_text, 0.16)
+      band_deep = dark ? mix(bg, '#000000', 0.55) : shade(ink, 0.72)
+
+      font = DesignEngine::Typography.find(tokens['fonts'])
+      shape = DesignEngine::Recipes::SHAPES[tokens['shape'].to_s] || DesignEngine::Recipes::SHAPES['soft']
+      density = DesignEngine::Recipes::DENSITIES[tokens['density'].to_s] || DesignEngine::Recipes::DENSITIES['regular']
+      ratio = DesignEngine::Recipes::RATIOS.include?(tokens['photo_ratio'].to_s) ? tokens['photo_ratio'].to_s : '4/5'
+      arch = tokens['photo_frame'].to_s == 'arch'
+      br, bg_g, bb = rgb(bg)
+
+      {
+        '--de-bg' => bg, '--de-surface' => c['surface'], '--de-muted' => c['muted'], '--de-ink' => ink,
+        '--de-ink-soft' => c['ink_soft'], '--de-line' => c['line'], '--de-accent' => c['accent'],
+        '--de-accent-dark' => c['accent_dark'], '--de-on-accent' => c['on_accent'], '--de-accent-soft' => c['accent_soft'],
+        '--de-link' => c['link'],
+        '--de-band' => band, '--de-band-text' => band_text, '--de-band-soft' => band_soft,
+        '--de-band-line' => band_line, '--de-band-deep' => band_deep,
+        '--de-ph-1' => mix(c['accent'], bg, 0.88), '--de-ph-2' => mix(c['accent'], bg, 0.7),
+        '--de-header-bg' => "rgba(#{br}, #{bg_g}, #{bb}, 0.94)",
+        '--de-display' => DesignEngine::Typography.stack(font[:display], :display),
+        '--de-body' => DesignEngine::Typography.stack(font[:body], :body),
+        '--de-display-weight' => font[:display_weight].to_i.to_s,
+        '--de-display-case' => font[:display_case] == 'uppercase' ? 'uppercase' : 'none',
+        '--de-tracking' => "#{font[:tracking].to_f}em",
+        '--de-scale' => font[:scale].to_f.to_s,
+        '--de-radius' => shape['radius'],
+        '--de-button-radius' => shape['button_radius'],
+        '--de-photo-radius' => arch ? '999px 999px 0 0' : shape['radius'],
+        '--de-ratio' => ratio.sub('/', ' / '),
+        '--de-space' => density['space']
+      }
+    end
+
+    # Spree's own theme variables, pointing at the design's
+    def spree_variables
+      {
+        '--primary' => 'var(--de-accent)', '--accent' => 'var(--de-muted)', '--accent-100' => 'var(--de-surface)',
+        '--neutral' => 'var(--de-ink-soft)', '--background' => 'var(--de-bg)', '--text' => 'var(--de-ink)',
+        '--border-default-color' => 'var(--de-line)', '--border-default-radius' => 'var(--de-radius)',
+        '--button' => 'var(--de-accent)', '--button-text' => 'var(--de-on-accent)',
+        '--button-hover' => 'var(--de-accent-dark)', '--button-hover-text' => 'var(--de-on-accent)',
+        '--button-border-radius' => 'var(--de-button-radius)', '--button-border-width' => '1.5px',
+        '--secondary-button' => 'transparent', '--secondary-button-text' => 'var(--de-ink)',
+        '--secondary-button-hover' => 'var(--de-ink)', '--secondary-button-hover-text' => 'var(--de-bg)',
+        '--input' => 'var(--de-line)', '--input-bg' => 'var(--de-surface)', '--input-text' => 'var(--de-ink)',
+        '--input-focus-bg' => 'var(--de-surface)', '--input-border-radius' => 'var(--de-radius)',
+        '--neutral-50' => 'var(--de-muted)', '--neutral-100' => 'var(--de-muted)', '--neutral-200' => 'var(--de-line)',
+        '--neutral-300' => 'var(--de-line)', '--neutral-400' => 'var(--de-ink-soft)', '--neutral-500' => 'var(--de-ink-soft)',
+        '--neutral-600' => 'var(--de-ink-soft)', '--neutral-700' => 'var(--de-ink)', '--neutral-800' => 'var(--de-ink)',
+        '--neutral-900' => 'var(--de-ink)', '--font-body' => 'var(--de-body)'
+      }
+    end
+
+    # The store's own accent colour and fonts on top of its design
+    def design_brand_code(design, brand)
+      lines = []
+      specs = %w[display body].filter_map { |role| brand.dig(role, 'spec') }.uniq
+      if specs.any?
+        lines << %(<link rel="stylesheet" href="https://fonts.googleapis.com/css2?#{specs.map { |s| "family=#{s}" }.join('&')}&display=swap">)
+      end
+
+      rules = []
+      if (accent = brand['accent'])
+        background = design.dig('tokens', 'palette', 'background').to_s
+        background = '#ffffff' unless background.match?(HEX_COLOR)
+        r, g, b = rgb(accent)
+        rules << "--de-accent: #{accent};"
+        rules << "--de-accent-dark: #{shade(accent, 0.82)};"
+        rules << "--de-on-accent: #{text_on(accent)};"
+        rules << "--de-accent-soft: #{mix(accent, background, 0.85)};"
+        rules << "--de-link: #{DesignEngine::Palette.readable(accent, background, 4.5)};"
+        rules << "--button-rgb: #{r}, #{g}, #{b} !important;"
+      end
+      rules << "--de-display: '#{brand.dig('display', 'name')}', Georgia, serif;" if brand['display']
+      rules << "--de-body: '#{brand.dig('body', 'name')}', 'Segoe UI', system-ui, sans-serif;" if brand['body']
+      lines << "<style>:root { #{rules.join(' ')} }</style>" if rules.any?
+      lines
     end
 
     # The store's own accent colour and fonts, on top of the family's variables

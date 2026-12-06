@@ -1,5 +1,5 @@
-<%# Three short promises under the hero. locals: promises %>
-<section class="tl-promise">
+<%# Three short promises under the hero. locals: promises, variant (optional: icons | strip, from the store's design) %>
+<section class="tl-promise tl-promise--<%= local_assigns[:variant].presence || 'icons' %>">
   <ul class="tl-wrap">
     <% promises.each do |promise| %>
       <li>

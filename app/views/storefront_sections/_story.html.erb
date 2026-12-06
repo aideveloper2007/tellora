@@ -1,5 +1,5 @@
-<%# Brand story: photo beside two short paragraphs. locals: story, image %>
-<section class="tl-section tl-story" id="tl-story" aria-labelledby="tl-story-title">
+<%# Brand story: photo beside two short paragraphs. locals: story, image, variant (optional: side | overlay, from the store's design) %>
+<section class="tl-section tl-story tl-story--<%= local_assigns[:variant].presence || 'side' %>" id="tl-story" aria-labelledby="tl-story-title">
   <div class="tl-wrap tl-story-grid">
     <%= render 'storefront_sections/photo', image: image, width: 720, height: 576, alt: '', label: current_store.name, klass: 'tl-story-photo' %>
     <div class="tl-story-text">
