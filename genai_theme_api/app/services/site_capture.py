@@ -102,6 +102,25 @@ TRACKERS = re.compile(
 # The copy keeps the first page only; the store shows its own pages of products.
 NEXT_PAGE = re.compile(r"[?&]page=([2-9]|\d\d+)\b")
 
+# A site that will not show itself to the copier: bot protection (Akamai, Cloudflare, Imperva,
+# DataDome...), a captcha, or a password page. The copy would be a copy of that page, so the
+# copy stops with a clear message instead.
+BLOCK_STATUSES = {401, 403, 429, 503}
+BLOCK_WORDS = re.compile(
+    r"(access denied|you don.?t have permission to access|attention required|just a moment|"
+    r"checking (if the site connection is secure|your browser)|verify(ing)? (that )?you are (a )?human|"
+    r"are you a (robot|human)|request unsuccessful|incapsula incident|pardon our interruption|"
+    r"errors\.edgesuite\.net|enable javascript and cookies to continue|captcha|bot protection|"
+    r"ddos protection|request blocked|you have been blocked|this request was blocked)", re.I)
+BLOCK_MAX_TEXT = 2500          # characters: a real store page says much more than a block page
+CHALLENGE_WAIT = 8_000         # ms: some checks ("Just a moment...") pass by themselves in a real browser
+PAGE_STATE_JS = """() => ({
+  title: document.title || '',
+  text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 3000),
+  password: !!document.querySelector('form[action*="/password"], input[name="password"][type="password"]')
+                && /password/i.test(location.pathname + ' ' + document.title)
+})"""
+
 SCROLL_JS = """async () => {
   const step = Math.max(300, Math.floor(window.innerHeight * 0.8));
   let last = -1;
@@ -233,6 +252,35 @@ BLOCKS_JS = r"""() => {
 
 class CaptureError(Exception):
     pass
+
+
+def _blocked_reason(status: int, state: dict):
+    """Why the page is not the store itself (bot protection, captcha, password page), or None."""
+    text = state.get("text") or ""
+    words = BLOCK_WORDS.search(state.get("title") or "") or (len(text) <= BLOCK_MAX_TEXT and BLOCK_WORDS.search(text))
+    if state.get("password"):
+        return "password"
+    if status in BLOCK_STATUSES or words:
+        return (words.group(0).strip().capitalize() if words else f"error {status}")
+    return None
+
+
+def _check_not_blocked(page, url: str, status: int):
+    """Stops the copy when the site answered with a block page instead of the store."""
+    reason = _blocked_reason(status, page.evaluate(PAGE_STATE_JS))
+    if reason and reason != "password":
+        page.wait_for_timeout(CHALLENGE_WAIT)  # a browser check may let us through by itself
+        status = 200 if page.url != url else status
+        reason = _blocked_reason(status, page.evaluate(PAGE_STATE_JS))
+    if not reason:
+        return
+    host = urlsplit(url).hostname or url
+    if reason == "password":
+        raise CaptureError(f"{host} is protected with a password, so we cannot see it. Remove the password "
+                           "for a moment and copy again, or use screenshots instead.")
+    raise CaptureError(f"{host} blocked our copier: its bot protection answered \"{reason}\" instead of "
+                       "showing the store. Ask your website host to allow it for a moment and copy again, "
+                       "or use screenshots instead.")
 
 
 # ---- files ---------------------------------------------------------------------
@@ -403,10 +451,15 @@ def _capture_in(context, url: str, files: Files) -> dict:
 
     page.on("response", keep)
     try:
-        page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
+        response = page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
     except Exception as e:
         page.close()
         raise CaptureError(f"The page {url} did not load ({type(e).__name__})") from e
+    try:
+        _check_not_blocked(page, url, response.status if response else 0)
+    except CaptureError:
+        page.close()
+        raise
 
     _settle(page)
     for width in WIDTHS[1:]:  # load the images used at the other screen sizes
