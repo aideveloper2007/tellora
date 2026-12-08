@@ -12,14 +12,14 @@ module DesignEngine
   module Recipes
     # Section variants that exist (app/views/design_engine/sections/<type>/_<variant>.html.erb)
     VARIANTS = {
-      'hero' => %w[split full_bleed],
+      'hero' => %w[split full_bleed boxed],
       'promises' => %w[icons strip],
-      'products' => %w[tall square],
-      'collection' => %w[tall square],
-      'categories' => %w[tiles strip],
-      'story' => %w[side overlay],
+      'products' => %w[tall square compact],
+      'collection' => %w[tall square compact],
+      'categories' => %w[tiles strip mosaic],
+      'story' => %w[side overlay intro],
       'steps' => %w[numbered cards],
-      'banner' => %w[split centered],
+      'banner' => %w[split centered promo],
       'faq' => %w[list],
       'text' => %w[plain],
       'reviews' => %w[cards]

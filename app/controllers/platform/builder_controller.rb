@@ -21,6 +21,8 @@ module Platform
       @design_state = design_state(theme)
       @design = @design_state == 'own' ? DesignEngine::StoreDesign.summary(theme) : nil
       @design_state = 'none' if @design_state == 'own' && @design.nil?
+      # First visit after the store is built: the owner chooses from 4 designs
+      @offer_choices = @design_state == 'own' && !DesignEngine::StoreDesign.picked?(theme)
     end
 
     # POST /tellora/builder/style  The store's own design, changed by the owner. No AI, about a second.
@@ -28,14 +30,29 @@ module Platform
     #   { colour: "#2f5d46" }     the owner's main colour; the palette is worked out from it
     #   { fonts: "lora_lato" }    one of the font pairings offered for the store
     #   { family: "warm_artisan" } older stores: switch the hand-built style family
+    #   { choices: true }          4 designs to choose from (the current one + 3 personalities),
+    #                              each shown live on the home page with ?tl_design=<token>
+    #   { choice: 2, version: "…" } use one of the designs on offer
+    #   { dismiss_choices: true }  the owner closed the picker and keeps the design they have
     # A store showing an uploaded or copied design goes back to a Tellora design on "New design".
     def style
       store = Spree::Store.find(@build.store_id)
       theme = store.themes.find_by(default: true)
       return render(json: { error: 'Your store has no design yet.' }, status: :conflict) unless theme.is_a?(Spree::Themes::GenAi)
 
+      if params[:choices].present?
+        return render(json: { choices: DesignEngine::StoreDesign.offer_choices!(store: store, theme: theme) })
+      end
+      if params[:dismiss_choices].present?
+        DesignEngine::StoreDesign.dismiss_choices!(theme)
+        return render(json: { ok: true })
+      end
+
       message =
-        if params[:new_design].present?
+        if params.key?(:choice)
+          spec = DesignEngine::StoreDesign.use_choice!(store: store, theme: theme, version: params[:version].to_s, index: params[:choice].to_i)
+          "Your store now uses the #{DesignEngine::Personality::LABELS[spec['personality'].to_s] || 'Editorial'} design. Your products, text and photos are unchanged; you can still change colours and fonts."
+        elsif params[:new_design].present?
           CustomDesign.remove!(theme)
           MirrorDesign.remove!(store, theme)
           DesignEngine::StoreDesign.redesign!(store.code)

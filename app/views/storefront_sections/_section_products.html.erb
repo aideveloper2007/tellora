@@ -1,6 +1,6 @@
 <%# A product grid with the family's product card (newest products, or one category).
     locals: dom_id, products, title, subtitle, link_label, link, card_cta,
-    variant (optional: tall | square, from the store's design) %>
+    variant (optional: tall | square | compact, from the store's design) %>
 <% if products.any? %>
 <section class="tl-section tl-products tl-products--<%= local_assigns[:variant].presence || 'tall' %>" aria-labelledby="<%= dom_id %>-title">
   <div class="tl-wrap">

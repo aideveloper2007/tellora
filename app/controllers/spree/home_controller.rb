@@ -11,6 +11,8 @@
 #   1. GenAI theme with a style family (all Tellora stores): designer-made sections
 #      in the owner's own order (PageLayout), words from the page plan, inside
 #      Spree's own layout (header, newsletter, footer).
+#      ?tl_design=<token>: the same page in one of the designs the owner is choosing
+#      from in the builder (DesignEngine::StoreDesign.offer_choices!). Nothing is saved.
 #   2. Older GenAI theme without a family: the previous GenAI home page, unchanged.
 #   3. Any other theme: Spree's default home page.
 module Spree
@@ -38,6 +40,7 @@ module Spree
         @page_plan = PagePlan.read(current_genai_theme)
         @plan_images = PagePlan::IMAGE_SLOTS.index_with { |slot| PagePlan.image(current_genai_theme, slot) }
         @sections = PageLayout.read(current_genai_theme)
+        preview_design(params[:tl_design]) if params[:tl_design].present?
         @section_data = section_data(@sections)
         render 'spree/home/index_family'
       elsif using_genai_theme?
@@ -53,6 +56,21 @@ module Spree
     end
 
     private
+
+    # One of the designs on offer in the builder, shown instead of the store's own for this
+    # request only: its stylesheet and variables, its sections, its section variants
+    def preview_design(token)
+      design = DesignEngine::StoreDesign.preview(current_genai_theme, token)
+      return unless design
+
+      @design_override = design
+      @style_family = design['family'] if StyleFamily.known?(design['family'])
+      @sections = DesignEngine::StoreDesign.page_layout(design)
+      current_store.storefront_custom_code_head = StyleFamily.preview_head(current_store, design)
+      response.headers['Cache-Control'] = 'no-store'
+    rescue StandardError => e
+      Rails.logger.warn("[Home] design preview failed: #{e.class} - #{e.message}")
+    end
 
     # The owner's own design as finished HTML, from the cache when nothing has changed.
     # Products are only loaded when the design has a product grid to fill (a design copied

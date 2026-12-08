@@ -47,7 +47,7 @@
         <a class="button" href="<%= platform_store_build_open_path(@build.token) %>">Open my store</a>
         <a class="button button-quiet" href="<%= platform_store_build_open_path(@build.token, next: 'domain') %>">Connect your own domain</a>
       </div>
-      <p class="result-note">Your store is ready at <strong><%= @build.store_url.to_s.sub(%r{\Ahttps?://}, '') %></strong>. You can connect a domain you own, like mybrand.com, now or later from <strong>Admin → Domain</strong>.</p>
+      <p class="result-note">Your store is ready at <strong><%= @build.store_url.to_s.sub(%r{\Ahttps?://}, '') %></strong>.<% unless @build.import? %> When you open it, you choose from 4 different designs of your store.<% end %> You can connect a domain you own, like mybrand.com, now or later from <strong>Admin → Domain</strong>.</p>
     </div>
 
     <div class="result" id="result-failed" hidden>

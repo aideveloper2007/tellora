@@ -5,7 +5,7 @@
     section in the variant its design chose), or from the style family stylesheet
     (public/families) for older stores without a design of their own. %>
 <% plan = @page_plan %>
-<% design = (DesignEngine::Spec.for(current_genai_theme) rescue nil) %>
+<% design = @design_override || (DesignEngine::Spec.for(current_genai_theme) rescue nil) %>
 <%# The variant of each section type in the store's design; only variants that exist %>
 <% variants = Array(design && design['sections']).each_with_object({}) do |entry, out|
      next unless entry.is_a?(Hash)

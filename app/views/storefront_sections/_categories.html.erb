@@ -1,5 +1,5 @@
 <%# The store's categories as picture tiles. locals: dom_id, section, categories [{ taxon:, image: }],
-    variant (optional: tiles | strip, from the store's design) %>
+    variant (optional: tiles | strip | mosaic, from the store's design) %>
 <% if categories.any? %>
 <section class="tl-section tl-categories tl-categories--<%= local_assigns[:variant].presence || 'tiles' %>" aria-labelledby="<%= dom_id %>-title">
   <div class="tl-wrap">

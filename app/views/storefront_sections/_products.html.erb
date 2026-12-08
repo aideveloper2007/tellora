@@ -1,4 +1,4 @@
-<%# Product grid with the family's product card. locals: section, products, variant (optional: tall | square) %>
+<%# Product grid with the family's product card. locals: section, products, variant (optional: tall | square | compact) %>
 <% if products.any? %>
 <section class="tl-section tl-products tl-products--<%= local_assigns[:variant].presence || 'tall' %>" aria-labelledby="tl-products-title">
   <div class="tl-wrap">

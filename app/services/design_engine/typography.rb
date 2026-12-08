@@ -55,7 +55,34 @@ module DesignEngine
       'rubik_rubik' => { display: 'Rubik', body: 'Rubik', display_weight: 700, display_case: 'none', tracking: -0.02, scale: 0.95,
                          weights: { display: '600;700;800', body: '400;500' }, tags: %w[playful bold friendly drinks] },
       'poppins_poppins' => { display: 'Poppins', body: 'Poppins', display_weight: 600, display_case: 'none', tracking: -0.02, scale: 0.92,
-                             weights: { display: '500;600;700', body: '400;500' }, tags: %w[friendly modern clean] }
+                             weights: { display: '500;600;700', body: '400;500' }, tags: %w[friendly modern clean] },
+      # The pairings most used by leading Shopify themes and stores (added Dec 2026)
+      'manrope_inter' => { display: 'Manrope', body: 'Inter', display_weight: 700, display_case: 'none', tracking: -0.03, scale: 0.92,
+                           weights: { display: '600;700;800', body: '400;500;600' }, tags: %w[modern clean minimal] },
+      'montserrat_inter' => { display: 'Montserrat', body: 'Inter', display_weight: 700, display_case: 'none', tracking: -0.02, scale: 0.9,
+                              weights: { display: '600;700;800', body: '400;500;600' }, tags: %w[modern clean sport] },
+      'jakarta_jakarta' => { display: 'Plus Jakarta Sans', body: 'Plus Jakarta Sans', display_weight: 700, display_case: 'none', tracking: -0.025, scale: 0.92,
+                             weights: { display: '700;800', body: '400;500;600' }, tags: %w[modern clean tech] },
+      'inter_roboto' => { display: 'Inter', body: 'Roboto', display_weight: 700, display_case: 'none', tracking: -0.025, scale: 0.92,
+                          weights: { display: '600;700;800', body: '400;500' }, tags: %w[tech clean minimal] },
+      'outfit_dmsans' => { display: 'Outfit', body: 'DM Sans', display_weight: 600, display_case: 'none', tracking: -0.02, scale: 0.96,
+                           weights: { display: '500;600;700', body: '400;500;700' }, tags: %w[modern friendly clean] },
+      'poppins_dmsans' => { display: 'Poppins', body: 'DM Sans', display_weight: 600, display_case: 'none', tracking: -0.02, scale: 0.92,
+                            weights: { display: '500;600;700', body: '400;500;700' }, tags: %w[friendly modern beauty] },
+      'playfair_dmsans' => { display: 'Playfair Display', body: 'DM Sans', display_weight: 500, display_case: 'none', tracking: -0.01, scale: 1.0,
+                             weights: { display: '400;500;600', body: '400;500;700' }, tags: %w[luxury editorial elegant] },
+      'bodoni_jost' => { display: 'Bodoni Moda', body: 'Jost', display_weight: 500, display_case: 'none', tracking: -0.01, scale: 1.0,
+                         weights: { display: '400;500;600', body: '400;500' }, tags: %w[luxury fashion elegant] },
+      'instrument_inter' => { display: 'Instrument Serif', body: 'Inter', display_weight: 400, display_case: 'none', tracking: -0.01, scale: 1.12,
+                              weights: { display: '400', body: '400;500;600' }, tags: %w[editorial modern elegant] },
+      'oswald_inter' => { display: 'Oswald', body: 'Inter', display_weight: 600, display_case: 'uppercase', tracking: 0.0, scale: 0.95,
+                          weights: { display: '500;600;700', body: '400;500;600' }, tags: %w[bold sport loud] },
+      'barlow_barlow' => { display: 'Barlow Condensed', body: 'Barlow', display_weight: 700, display_case: 'uppercase', tracking: 0.0, scale: 1.05,
+                           weights: { display: '600;700;800', body: '400;500;600' }, tags: %w[bold sport streetwear] },
+      'bricolage_inter' => { display: 'Bricolage Grotesque', body: 'Inter', display_weight: 700, display_case: 'none', tracking: -0.03, scale: 0.95,
+                             weights: { display: '600;700;800', body: '400;500;600' }, tags: %w[artistic modern bold] },
+      'unbounded_manrope' => { display: 'Unbounded', body: 'Manrope', display_weight: 600, display_case: 'none', tracking: -0.02, scale: 0.8,
+                               weights: { display: '500;600;700', body: '400;500;600' }, tags: %w[bold modern tech] }
     }.freeze
 
     DEFAULT = 'outfit_inter'
@@ -89,7 +116,7 @@ module DesignEngine
 
     # CSS font stacks with good fallbacks
     def stack(name, kind)
-      serif = %w[Fraunces Playfair\ Display Cormorant\ Garamond DM\ Serif\ Display Libre\ Baskerville Lora Marcellus].include?(name)
+      serif = %w[Fraunces Playfair\ Display Cormorant\ Garamond DM\ Serif\ Display Libre\ Baskerville Lora Marcellus Bodoni\ Moda Instrument\ Serif].include?(name)
       fallback = if kind == :display && serif then "Georgia, 'Times New Roman', serif"
                  else "system-ui, -apple-system, 'Segoe UI', sans-serif"
                  end

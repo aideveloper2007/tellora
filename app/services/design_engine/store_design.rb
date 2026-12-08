@@ -9,6 +9,17 @@ module DesignEngine
   #   spec['family']    # the style family that carries it ('modern_minimal', ...)
   #   spec['tokens']    # palette, fonts, shapes, spacing, photo style
   #   spec['sections']  # home page sections in the recipe's order
+  #   spec['personality']  # bold | editorial | market | luxury | playful (DesignEngine::Personality)
+  #
+  # Four different designs of the same store to choose from (nothing saved until one is used):
+  #   DesignEngine::StoreDesign.choices(store: store, description: '...')   # [spec, spec, spec, spec]
+  #
+  # The builder's "Choose your design" (the store's current design + 3 other personalities,
+  # shown live on the store's home page with ?tl_design=<token>):
+  #   DesignEngine::StoreDesign.offer_choices!(store:, theme:)     # [{ 'index', 'label', 'token', ... }]
+  #   DesignEngine::StoreDesign.preview(theme, token)              # the design to show, or nil
+  #   DesignEngine::StoreDesign.use_choice!(store:, theme:, version:, index:)
+  #   DesignEngine::StoreDesign.picked?(theme) / dismiss_choices!(theme)
   #
   # The owner's words decide the category and any colours they named (DesignEngine::Brief);
   # the category recipe decides everything else, varied by a random seed per store. A design
@@ -41,18 +52,26 @@ module DesignEngine
     # Raised for owner choices that cannot be applied (shown to the owner as is)
     class Refused < StandardError; end
 
+    CHOICES_KEY = 'design_choices'   # theme preference: the designs on offer
+    PICKED_KEY = 'design_picked'     # theme preference: the owner has chosen (or closed the picker)
+    PREVIEW_FOR = 2.hours
+
     module_function
 
-    # avoid: a fingerprint not to come back with (the store's current design, on "New design")
-    def compose(store:, description:, avoid: nil)
+    # avoid:       a fingerprint not to come back with (the store's current design, on "New design")
+    # personality: bold | editorial | market | luxury | playful; nil picks one at random
+    # record:      false for previews (the fingerprint is recorded when a design is used)
+    def compose(store:, description:, avoid: nil, personality: nil, record: true)
       tenant = store.code.to_s
-      brief = Brief.from_text(description)
+      brief = description.is_a?(Hash) ? description : Brief.from_text(description)
       seed = Spec.new_seed
-      spec = Composer.new(brief, seed: seed).compose { |fingerprint| fingerprint == avoid || taken?(fingerprint, tenant) }
+      personality = Personality.known?(personality) ? personality.to_s : Personality.pick(Random.new, 1).first
+      spec = Composer.new(brief, seed: seed, personality: personality)
+                     .compose { |fingerprint| fingerprint == avoid || taken?(fingerprint, tenant) }
       options = FAMILIES[spec['category']] || FAMILIES['general']
       spec['family'] = options[Digest::SHA256.hexdigest("family:#{seed}").to_i(16) % options.size]
       spec['brief'] = brief
-      remember(tenant, spec)
+      remember(tenant, spec) if record
       spec
     rescue StandardError => e
       Rails.logger.warn("[DesignEngine] no design for #{store&.code}: #{e.class} - #{e.message}")
@@ -81,9 +100,7 @@ module DesignEngine
         theme = store.themes.find_by(default: true)
         raise "Store #{store.code} has no active design" unless theme
 
-        text = description.presence ||
-               StoreBuild.where(tenant_code: store.code).order(:id).last&.prompt.presence ||
-               theme.preferences.to_h.dig('metadata', 'original_prompt').to_s.presence || store.name
+        text = description.presence || description_for(store, theme)
         current = Spec.for(theme)
         spec = compose(store: store, description: text, avoid: current && current['fingerprint']) or raise 'The design could not be made'
         Spec.save!(theme, spec)
@@ -95,6 +112,113 @@ module DesignEngine
       end
     end
 
+    # count designs of the same store, each with a different personality, for the owner to
+    # choose from. Nothing is recorded: call use_choice! with the one picked.
+    def choices(store:, description:, count: 4)
+      brief = Brief.from_text(description)
+      Personality.pick(Random.new, count).filter_map do |name|
+        compose(store: store, description: brief, personality: name, record: false)
+      end
+    end
+
+    # The designs the owner can choose from: the store's current design first, then other
+    # personalities. Kept on the theme until one is used. Returns what the picker shows.
+    def offer_choices!(store:, theme:, count: 4)
+      current = Spec.for(theme)
+      brief = current.is_a?(Hash) && current['brief'].is_a?(Hash) ? current['brief'] : Brief.from_text(description_for(store, theme))
+      names = Personality.pick(Random.new, Personality::NAMES.size).reject { |n| current && n == (current['personality'] || 'editorial') }
+      specs = current ? [current] : []
+      names.each do |name|
+        break if specs.size >= count
+
+        spec = compose(store: store, description: brief, personality: name, record: false)
+        specs << spec if spec
+      end
+      version = SecureRandom.hex(6)
+      write_pref!(theme, CHOICES_KEY, { 'version' => version, 'specs' => specs, 'at' => Time.current.iso8601 })
+      specs.each_with_index.map { |spec, index| choice_card(store, spec, version, index, current: current && index.zero?) }
+    end
+
+    # The design a preview token asks for (only this store's, only the designs on offer now)
+    def preview(theme, token)
+      tenant, version, index = preview_verifier.verified(token.to_s, purpose: :design_preview)
+      return nil unless tenant.to_s == Apartment::Tenant.current.to_s
+
+      choice(theme, version, index)
+    rescue StandardError
+      nil
+    end
+
+    def choice(theme, version, index)
+      offer = read_pref(theme, CHOICES_KEY)
+      return nil unless offer.is_a?(Hash) && offer['version'].to_s == version.to_s
+
+      spec = Array(offer['specs'])[index.to_i]
+      spec.is_a?(Hash) && spec['tokens'].is_a?(Hash) ? spec : nil
+    end
+
+    # Makes the chosen design the store's own: colours, fonts, header and footer, and the
+    # home page sections of that personality. Words, photos and products stay.
+    def use_choice!(store:, theme:, version:, index:)
+      spec = choice(theme, version, index)
+      raise Refused, 'These designs are no longer on offer. Choose "New design" to see new ones.' unless spec
+
+      if spec['fingerprint'] != Spec.for(theme)&.dig('fingerprint')
+        Spec.save!(theme, spec)
+        PageLayout.save!(theme, page_layout(spec))
+        remember(store.code.to_s, spec)
+        forget_brand!(theme, %w[accent display body])
+        family = StyleFamily.known?(spec['family']) ? spec['family'] : (PagePlan.family_of(theme) || StyleFamily::DEFAULT)
+        PagePlan.switch_family!(theme: theme, store: store, family: family)
+      end
+      write_pref!(theme, CHOICES_KEY, nil)
+      write_pref!(theme, PICKED_KEY, true)
+      spec
+    end
+
+    def picked?(theme)
+      read_pref(theme, PICKED_KEY) == true
+    end
+
+    # The owner closed the picker: keep the design they have
+    def dismiss_choices!(theme)
+      write_pref!(theme, PICKED_KEY, true)
+    end
+
+    def choice_card(store, spec, version, index, current: false)
+      font = Typography.find(spec.dig('tokens', 'fonts'))
+      palette = spec.dig('tokens', 'palette') || {}
+      {
+        'index' => index,
+        'version' => version,
+        'current' => current ? true : false,
+        'label' => Personality::LABELS[spec['personality'].to_s] || 'Editorial',
+        'fonts' => font[:display] == font[:body] ? font[:display] : "#{font[:display]} & #{font[:body]}",
+        'colours' => [(palette['brand'] unless spec['personality'].to_s.in?(['', 'editorial'])), palette['accent'], palette['background']].compact.uniq,
+        'token' => preview_verifier.generate([store.code.to_s, version, index], expires_in: PREVIEW_FOR, purpose: :design_preview)
+      }
+    end
+
+    def description_for(store, theme)
+      StoreBuild.where(tenant_code: store.code).order(:id).last&.prompt.presence ||
+        theme.preferences.to_h.dig('metadata', 'original_prompt').to_s.presence || store.name
+    end
+
+    def preview_verifier
+      Rails.application.message_verifier('tellora-design-preview')
+    end
+
+    def read_pref(theme, key)
+      prefs = (theme.preferences || {}).to_h
+      prefs[key] || prefs[key.to_sym]
+    end
+
+    def write_pref!(theme, key, value)
+      prefs = (theme.preferences || {}).to_h.reject { |k, _| k.to_s == key }
+      prefs[key] = value unless value.nil?
+      theme.update_column(:preferences, prefs)
+    end
+
     # The owner's own main colour (buttons, links, highlights). The whole palette is worked
     # out again from it, keeping the page tone (light or dark) and any page colour the owner
     # asked for. Fonts, shapes and layout stay.
@@ -104,11 +228,19 @@ module DesignEngine
       spec = own_design!(theme)
       palette = spec.dig('tokens', 'palette') || {}
       background = spec.dig('brief', 'colors', 'background')
-      spec['tokens']['palette'] = Palette.build(
+      # a personality's own page colour (white, tinted, near-black) stays
+      background = palette['background'] unless Palette.hex?(background) || %w[editorial].include?(spec['personality'].to_s) || spec['personality'].nil?
+      new_palette = Palette.build(
         accent: Palette.normalize(accent),
         background: Palette.hex?(background) ? background : nil,
         tone: palette['tone'] == 'dark' ? 'dark' : 'light'
       )
+      # the deep brand colour (header, footer, promo band) stays as it was
+      if Palette.hex?(palette['brand'])
+        new_palette['brand'] = palette['brand']
+        new_palette['on_brand'] = Palette.best_text_on(palette['brand'])
+      end
+      spec['tokens']['palette'] = new_palette
       update!(store, theme, spec, forget: %w[accent])
       spec['tokens']['palette']['accent']
     end

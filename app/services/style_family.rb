@@ -65,7 +65,7 @@ class StyleFamily
 
   # The engine stylesheet every store with a design of its own uses (bump after changing it)
   ENGINE_CSS = '/design_engine/engine.css'
-  ENGINE_CSS_VERSION = 1
+  ENGINE_CSS_VERSION = 2
 
   DEFAULT = 'warm_artisan'
 
@@ -147,6 +147,14 @@ class StyleFamily
       store.touch
     end
 
+    # The head code a store would have with another design, without saving it
+    # (the builder's design previews, ?tl_design=...)
+    def preview_head(store, design)
+      existing = store.storefront_custom_code_head.to_s.gsub(BLOCK_PATTERN, "\n").strip
+      key = known?(design['family']) ? design['family'] : DEFAULT
+      [head_code(key, design: design), existing.presence].compact.join("\n")
+    end
+
     # Take the family out again, keeping the owner's own code
     def remove!(store)
       existing = store.storefront_custom_code_head.to_s.gsub(BLOCK_PATTERN, "\n").strip
@@ -223,6 +231,23 @@ class StyleFamily
       band_line = mix(band, band_text, 0.16)
       band_deep = dark ? mix(bg, '#000000', 0.55) : shade(ink, 0.72)
 
+      # The deep brand colour of the store's personality (header, footer, promo band)
+      brand = palette['brand'].to_s.downcase.match?(HEX_COLOR) ? palette['brand'].to_s.downcase : band
+      on_brand = DesignEngine::Palette.best_text_on(brand)
+      areas = {
+        'page' => [bg, ink, c['ink_soft'], c['line']],
+        'band' => [band, band_text, band_soft, band_line],
+        'brand' => area(brand, on_brand),
+        'accent' => area(c['accent'], c['on_accent']),
+        'soft' => [c['accent_soft'], DesignEngine::Palette.readable(ink, c['accent_soft'], 7.0),
+                   DesignEngine::Palette.readable(c['ink_soft'], c['accent_soft'], 4.5), mix(c['accent_soft'], ink, 0.12)]
+      }
+      header_key = areas.key?(tokens['header'].to_s) ? tokens['header'].to_s : 'page'
+      footer_key = areas.key?(tokens['footer'].to_s) ? tokens['footer'].to_s : 'band'
+      top_key = areas.key?(tokens['top'].to_s) ? tokens['top'].to_s : 'band'
+      header, footer, top = areas.values_at(header_key, footer_key, top_key)
+      heading = %w[plain bar caps].include?(tokens['heading'].to_s) ? tokens['heading'].to_s : 'plain'
+
       font = DesignEngine::Typography.find(tokens['fonts'])
       shape = DesignEngine::Recipes::SHAPES[tokens['shape'].to_s] || DesignEngine::Recipes::SHAPES['soft']
       density = DesignEngine::Recipes::DENSITIES[tokens['density'].to_s] || DesignEngine::Recipes::DENSITIES['regular']
@@ -238,7 +263,18 @@ class StyleFamily
         '--de-band' => band, '--de-band-text' => band_text, '--de-band-soft' => band_soft,
         '--de-band-line' => band_line, '--de-band-deep' => band_deep,
         '--de-ph-1' => mix(c['accent'], bg, 0.88), '--de-ph-2' => mix(c['accent'], bg, 0.7),
-        '--de-header-bg' => "rgba(#{br}, #{bg_g}, #{bb}, 0.94)",
+        '--de-brand' => brand, '--de-on-brand' => on_brand,
+        '--de-brand-accent' => DesignEngine::Palette.contrast(c['accent'], brand) >= 3 ? c['accent'] : on_brand,
+        '--de-header-bg' => header_key == 'page' ? "rgba(#{br}, #{bg_g}, #{bb}, 0.94)" : header[0],
+        '--de-header-ink' => header[1], '--de-header-line' => header[3],
+        '--de-footer-bg' => footer[0], '--de-footer-ink' => footer[1], '--de-footer-soft' => footer[2],
+        '--de-footer-line' => footer[3], '--de-footer-deep' => deeper(footer[0], footer[1]),
+        '--de-top-bg' => top[0], '--de-top-ink' => top[1],
+        '--de-head-case' => heading == 'plain' ? (font[:display_case] == 'uppercase' ? 'uppercase' : 'none') : 'uppercase',
+        '--de-head-tracking' => heading == 'caps' ? '0.14em' : "#{font[:tracking].to_f}em",
+        '--de-head-size' => { 'plain' => '1', 'bar' => '0.85', 'caps' => '0.62' }[heading],
+        '--de-head-bar' => heading == 'bar' ? c['accent'] : 'transparent',
+        '--de-head-bar-h' => heading == 'bar' ? '4px' : '0px',
         '--de-display' => DesignEngine::Typography.stack(font[:display], :display),
         '--de-body' => DesignEngine::Typography.stack(font[:body], :body),
         '--de-display-weight' => font[:display_weight].to_i.to_s,
@@ -251,6 +287,17 @@ class StyleFamily
         '--de-ratio' => ratio.sub('/', ' / '),
         '--de-space' => density['space']
       }
+    end
+
+    # Background, text, soft text and line colours of a coloured area (header, footer, top bar)
+    def area(background, text)
+      soft = DesignEngine::Palette.readable(mix(text, background, 0.22), background, 4.5)
+      [background, text, soft, mix(background, text, 0.18)]
+    end
+
+    # The footer's bottom strip: a little deeper than the footer
+    def deeper(background, text)
+      DesignEngine::Palette.luminance(background) < 0.3 ? shade(background, 0.8) : mix(background, text, 0.07)
     end
 
     # Spree's own theme variables, pointing at the design's

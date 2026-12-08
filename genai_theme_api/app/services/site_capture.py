@@ -856,6 +856,7 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                 pages[name] = _rewrite_page(browser, live, mapping)
 
             folder = keep_folder or tempfile.mkdtemp(prefix="capture-")
+            os.makedirs(folder, exist_ok=True)  # a page with no saved files still writes its HTML here
             for entry in files.by_url.values():
                 target = os.path.join(folder, entry["path"])
                 os.makedirs(os.path.dirname(target), exist_ok=True)

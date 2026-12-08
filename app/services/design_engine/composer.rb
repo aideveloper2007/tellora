@@ -14,18 +14,22 @@ module DesignEngine
   #   'tone'     => 'light' | 'dark'                 optional
   #   'styles'   => %w[luxury calm]                  optional style words (see Typography tags)
   #
+  # personality: bold | editorial | market | luxury | playful (DesignEngine::Personality),
+  # the store's overall character. nil keeps the recipe's own (editorial) design.
+  #
   # The seed is a random code given to each store once. The same brief and seed always give
   # the same design; another seed gives another design. When the block says a design's
   # fingerprint is already used by another live store, the composer tries again with the
   # next variation (up to ATTEMPTS times), so stores do not look alike.
   class Composer
     ATTEMPTS = 12
-    ENGINE_VERSION = 1
+    ENGINE_VERSION = 2
 
-    def initialize(brief, seed:)
+    def initialize(brief, seed:, personality: nil)
       @brief = (brief || {}).to_h.transform_keys(&:to_s)
       @seed = seed.to_s
       @recipe = Recipes.find(@brief['category'])
+      @personality = Personality.known?(personality) ? personality.to_s : 'editorial'
     end
 
     def compose(&taken)
@@ -63,9 +67,12 @@ module DesignEngine
         'photo_ratio' => ratio,
         'photo_frame' => frame
       }
+      sections = Personality.apply!(tokens, sections, @personality, rng: rng, recipe: @recipe,
+                                    owner_accent: owner_accent, owner_background: owner_background)
       {
         'engine' => ENGINE_VERSION,
         'seed' => @seed,
+        'personality' => @personality,
         'category' => @recipe['key'],
         'tokens' => tokens,
         'sections' => sections,
@@ -110,7 +117,7 @@ module DesignEngine
       _, _, hue = Palette.to_oklch(tokens['palette']['accent'])
       hue_family = (hue / 20).floor
       layout = sections.map { |s| "#{s['type']}:#{s['variant']}" }.join(',')
-      Digest::SHA256.hexdigest([@recipe['key'], tokens['fonts'], tokens['shape'], tokens['palette']['tone'], hue_family, layout].join('|'))[0, 32]
+      Digest::SHA256.hexdigest([@recipe['key'], tokens['personality'], tokens['fonts'], tokens['shape'], tokens['palette']['tone'], hue_family, layout].join('|'))[0, 32]
     end
   end
 end

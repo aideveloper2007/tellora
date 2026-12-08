@@ -98,6 +98,36 @@
     .font-option[aria-pressed="true"] { border-color: var(--ink); }
     .font-option .aa { font-family: var(--f); font-size: 1.3rem; line-height: 1.1; }
     .font-option small { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* "Choose your design": 4 designs of the store, live */
+    .picker { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgba(15, 14, 40, 0.55); }
+    .picker[hidden] { display: none; }
+    .picker-box { display: flex; flex-direction: column; width: min(100%, 76rem); max-height: calc(100vh - 2rem); background: var(--paper); border-radius: 16px; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.5); overflow: hidden; }
+    .picker-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--line); }
+    .picker-head h2 { margin: 0; font-size: 1.25rem; }
+    .picker-head p { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.9rem; }
+    .picker-close { flex: none; width: 2.2rem; height: 2.2rem; border: 1px solid var(--line); border-radius: 50%; background: var(--paper); font-size: 1.2rem; line-height: 1; cursor: pointer; }
+    .picker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding: 1rem 1.25rem; overflow-y: auto; }
+    .picker-note { grid-column: 1 / -1; padding: 3rem 1rem; text-align: center; color: var(--muted); }
+    .pick { display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--paper); }
+    .pick[data-current="true"] { border-color: var(--ink); }
+    .pick-frame { position: relative; aspect-ratio: 16 / 11; overflow: hidden; background: var(--mist); }
+    .pick-frame iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 880px; border: 0; transform-origin: 0 0; pointer-events: none; }
+    .pick-meta { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.7rem 0.85rem; border-top: 1px solid var(--line); }
+    .pick-meta strong { font-size: 0.95rem; }
+    .pick-meta small { color: var(--muted); font-size: 0.78rem; flex-basis: 100%; order: 3; }
+    .pick-dots { display: inline-flex; gap: 0.25rem; }
+    .pick-dots span { width: 0.85rem; height: 0.85rem; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+    .pick-now { font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 999px; background: var(--ink); color: var(--paper); }
+    .pick-actions { margin-left: auto; display: flex; gap: 0.5rem; align-items: center; }
+    .pick-actions a { font-size: 0.8rem; color: var(--muted); }
+    .pick-actions .button { padding: 0.55rem 0.9rem; font-size: 0.85rem; }
+    .picker-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 1.25rem; border-top: 1px solid var(--line); }
+    .picker-foot p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+    .picker button:disabled { opacity: 0.6; cursor: wait; }
+    .picker .button-quiet { background: var(--paper); color: var(--ink); }
+    .picker .button-quiet:hover { background: var(--mist); }
+    @media (max-width: 760px) { .picker-grid { grid-template-columns: 1fr; } }
+
     .own-design { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--line); border-radius: 10px; }
     .own-design[data-active="true"] { border-style: solid; border-color: var(--ink); }
     .own-design-text { margin: 0; font-size: 0.82rem; line-height: 1.35; color: var(--muted); }
@@ -114,6 +144,22 @@
   </style>
 </head>
 <body>
+  <div class="picker" id="design-picker" role="dialog" aria-modal="true" aria-labelledby="picker-title" hidden>
+    <div class="picker-box">
+      <div class="picker-head">
+        <div>
+          <h2 id="picker-title">Choose your design</h2>
+          <p>Your store in 4 different styles: same products, same words. You can still change colours and fonts afterwards.</p>
+        </div>
+        <button type="button" class="picker-close" id="picker-close" aria-label="Close and keep the design I have">&times;</button>
+      </div>
+      <div class="picker-grid" id="picker-grid" aria-live="polite"></div>
+      <div class="picker-foot">
+        <p>Click "Open" to see a design full size in a new tab.</p>
+        <button type="button" class="button button-quiet" id="picker-more">Show me 4 more</button>
+      </div>
+    </div>
+  </div>
   <header class="topbar">
     <img src="/brand/tellora-icon.svg" alt="Tellora">
     <span class="store-name"><%= @build.store_name %></span>
@@ -353,7 +399,7 @@
           actions.appendChild(b);
         });
         var fresh = el('button', { type: 'button' }, 'New design');
-        fresh.addEventListener('click', function () { change({ new_design: true }); });
+        fresh.addEventListener('click', function () { openPicker(false); });
         actions.appendChild(fresh);
         panel.appendChild(actions);
 
@@ -484,6 +530,99 @@
       });
 
       renderPanel();
+
+      // "Choose your design": the store's current design + 3 others, live
+      var picker = document.getElementById('design-picker');
+      var pickerGrid = document.getElementById('picker-grid');
+      var pickerMore = document.getElementById('picker-more');
+      var pickerFirst = false;
+
+      function scalePicks() {
+        pickerGrid.querySelectorAll('.pick-frame').forEach(function (box) {
+          var iframe = box.querySelector('iframe');
+          if (iframe) iframe.style.transform = 'scale(' + (box.clientWidth / 1280) + ')';
+        });
+      }
+      window.addEventListener('resize', scalePicks);
+
+      function pickerNote(text) {
+        pickerGrid.textContent = '';
+        pickerGrid.appendChild(el('p', { class: 'picker-note' }, text));
+      }
+
+      function showChoices(choices) {
+        pickerGrid.textContent = '';
+        choices.forEach(function (c) {
+          var url = '/?tl_design=' + encodeURIComponent(c.token);
+          var card = el('div', { class: 'pick', 'data-current': String(!!c.current) });
+          var box = el('div', { class: 'pick-frame' });
+          box.appendChild(el('iframe', { src: url, title: c.label + ' design preview', tabindex: '-1', loading: 'lazy' }));
+          card.appendChild(box);
+          var meta = el('div', { class: 'pick-meta' });
+          meta.appendChild(el('strong', {}, c.label));
+          if (c.current) meta.appendChild(el('span', { class: 'pick-now' }, 'Your design now'));
+          var dots = el('span', { class: 'pick-dots', 'aria-hidden': 'true' });
+          (c.colours || []).forEach(function (hex) { dots.appendChild(el('span', { style: { background: hex } })); });
+          meta.appendChild(dots);
+          meta.appendChild(el('small', {}, c.fonts));
+          var actions = el('span', { class: 'pick-actions' });
+          actions.appendChild(el('a', { href: url, target: '_blank', rel: 'noopener' }, 'Open'));
+          var use = el('button', { type: 'button', class: 'button' }, c.current ? 'Keep this' : 'Use this design');
+          use.addEventListener('click', function () {
+            closePicker(false);
+            if (c.current) { postStyle({ dismiss_choices: true }); return; }
+            change({ choice: c.index, version: c.version });
+          });
+          actions.appendChild(use);
+          meta.appendChild(actions);
+          card.appendChild(meta);
+          pickerGrid.appendChild(card);
+        });
+        scalePicks();
+      }
+
+      function postStyle(body) {
+        return fetch('/tellora/builder/style', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': csrf },
+          body: JSON.stringify(body)
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (data) {
+            if (!r.ok) throw new Error(data.error || 'The designs could not be made (error ' + r.status + ').');
+            return data;
+          });
+        });
+      }
+
+      function loadChoices() {
+        pickerMore.disabled = true;
+        pickerNote('Making 4 designs of your store…');
+        postStyle({ choices: true })
+          .then(function (data) { showChoices(data.choices || []); })
+          .catch(function (err) { pickerNote(err.message); })
+          .then(function () { pickerMore.disabled = false; });
+      }
+
+      function openPicker(first) {
+        if (busy) return;
+        pickerFirst = first;
+        picker.hidden = false;
+        document.getElementById('picker-close').focus();
+        loadChoices();
+      }
+
+      function closePicker(keep) {
+        picker.hidden = true;
+        pickerGrid.textContent = '';
+        if (keep && pickerFirst) postStyle({ dismiss_choices: true }).catch(function () {});
+      }
+
+      pickerMore.addEventListener('click', loadChoices);
+      document.getElementById('picker-close').addEventListener('click', function () { closePicker(true); });
+      picker.addEventListener('click', function (e) { if (e.target === picker) closePicker(true); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !picker.hidden) closePicker(true); });
+      <% if @offer_choices %>openPicker(true);<% end %>
 
       document.querySelectorAll('[data-device]').forEach(function (b) {
         b.addEventListener('click', function () {
