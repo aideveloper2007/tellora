@@ -1,0 +1,21 @@
+<%# The brands the store sells: the owner's uploaded logos, or the names set as a wordmark.
+    locals: dom_id, section, logos ({ index => ThemeImage }) %>
+<% items = Array(section['items']) %>
+<% if items.any? %>
+<section class="tl-section tl-brands" id="<%= dom_id %>" aria-labelledby="<%= dom_id %>-title">
+  <div class="tl-wrap">
+    <div class="tl-head"><div><h2 id="<%= dom_id %>-title"><%= section['title'].presence || 'Our brands' %></h2></div></div>
+    <ul class="tl-brand-grid">
+      <% items.each_with_index do |item, i| %>
+        <% logo = logos["brand_#{i + 1}"] %>
+        <% url = logo && tl_image_url(logo, width: 360, height: 180) %>
+        <li>
+          <% if item['link'].present? %><a class="tl-brand" href="<%= item['link'] %>"><% else %><span class="tl-brand"><% end %>
+            <% if url %><img src="<%= url %>" alt="<%= item['name'] %>" loading="lazy" decoding="async"><% else %><span class="tl-brand-name"><%= item['name'] %></span><% end %>
+          <% if item['link'].present? %></a><% else %></span><% end %>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+</section>
+<% end %>

@@ -49,6 +49,8 @@ Rails.application.routes.draw do
   post '/tellora/builder/publish',          to: 'platform/builder#publish',       as: :platform_builder_publish
   post '/tellora/builder/style',            to: 'platform/builder#style',         as: :platform_builder_style
   post '/tellora/builder/design',           to: 'platform/builder#design',        as: :platform_builder_design
+  post '/tellora/builder/photo',            to: 'platform/builder#photo',         as: :platform_builder_photo
+  get  '/tellora/builder/photos',           to: 'platform/builder#photos',        as: :platform_builder_photos
   # files of the owner's own design (their CSS, images, fonts)
   get  '/tellora/design-files/:version/*path', to: 'platform/design_files#show', as: :platform_design_file,
                                                format: false, constraints: { version: /\d{14}-\h{8}/ }

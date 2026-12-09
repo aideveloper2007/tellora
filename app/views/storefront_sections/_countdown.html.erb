@@ -1,0 +1,38 @@
+<%# An offer with a live timer. Not rendered once it has ended; the script hides it when the
+    timer reaches zero while the page is open. locals: dom_id, section, ends_at (Time) %>
+<section class="tl-countdown" id="<%= dom_id %>" aria-labelledby="<%= dom_id %>-title" data-tl-countdown data-ends="<%= ends_at.to_i * 1000 %>">
+  <div class="tl-wrap tl-countdown-grid">
+    <div class="tl-countdown-text">
+      <h2 id="<%= dom_id %>-title"><%= section['title'] %></h2>
+      <% if section['text'].present? %><p><%= section['text'] %></p><% end %>
+    </div>
+    <% left = [(ends_at - Time.current).to_i, 0].max %>
+    <div class="tl-timer" role="timer" aria-label="Time left">
+      <% [['days', left / 86_400], ['hours', left % 86_400 / 3600], ['minutes', left % 3600 / 60], ['seconds', left % 60]].each do |unit, value| %>
+        <div class="tl-timer-box"><b data-unit="<%= unit %>"><%= format('%02d', value) %></b><span><%= unit.capitalize %></span></div>
+      <% end %>
+    </div>
+    <% if section['cta'].present? %><a class="tl-btn" href="<%= section['link'].presence || spree.products_path %>"><%= section['cta'] %></a><% end %>
+  </div>
+  <script>
+    (function () {
+      var root = document.getElementById(<%= raw dom_id.to_json %>);
+      if (!root || root.dataset.ready) return;
+      root.dataset.ready = '1';
+      var ends = Number(root.dataset.ends);
+      var cells = {};
+      root.querySelectorAll('[data-unit]').forEach(function (b) { cells[b.dataset.unit] = b; });
+      function pad(n) { return (n < 10 ? '0' : '') + n; }
+      function tick() {
+        var left = Math.max(0, Math.floor((ends - Date.now()) / 1000));
+        if (left <= 0) { root.hidden = true; clearInterval(timer); return; }
+        cells.days.textContent = pad(Math.floor(left / 86400));
+        cells.hours.textContent = pad(Math.floor(left % 86400 / 3600));
+        cells.minutes.textContent = pad(Math.floor(left % 3600 / 60));
+        cells.seconds.textContent = pad(left % 60);
+      }
+      var timer = setInterval(tick, 1000);
+      tick();
+    })();
+  </script>
+</section>

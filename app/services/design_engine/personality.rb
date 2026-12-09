@@ -22,9 +22,31 @@ module DesignEngine
       'luxury' => 'Luxury', 'playful' => 'Playful'
     }.freeze
 
-    # Vivid accents for bold retail, as OKLCH lightness / chroma / hue
-    VIVID = [[0.92, 0.2, 112], [0.72, 0.19, 50], [0.64, 0.23, 18], [0.78, 0.19, 150], [0.82, 0.14, 195]].freeze
+    # Colour pairs known to look good together: [deep brand colour, accent]. Calculated pairs
+    # can land on muddy browns next to hot pinks; these never do.
+    BOLD_PAIRS = [
+      %w[#0e1f3d #e6f21a],  # navy + neon yellow
+      %w[#111111 #ff6a13],  # black + orange
+      %w[#10362a #b8f02a],  # forest + lime
+      %w[#1d2127 #e8322b],  # charcoal + red
+      %w[#1336c9 #ffd400],  # royal blue + yellow
+      %w[#4a0f1e #e3b04b],  # burgundy + gold
+      %w[#0b3b3f #ff7a59],  # deep teal + coral
+      %w[#1e1240 #33e1c4],  # midnight purple + aqua
+      %w[#23262b #19c3ff],  # graphite + cyan
+      %w[#0e2240 #e63946],  # navy + red
+      %w[#0d0d0d #e6f21a],  # black + neon yellow
+      %w[#14213d #fca311]   # navy + amber
+    ].freeze
+    # [deep colour (footer, top bar), header / button colour]
+    MARKET_PAIRS = [
+      %w[#1b1b1b #d62828], %w[#0f2a1d #1f9d55], %w[#14213d #f77f00],
+      %w[#10203a #1463ff], %w[#2d0b3a #c2185b], %w[#1c1c1c #0a8f7f]
+    ].freeze
+    PLAYFUL_ACCENTS = %w[#ff6b6b #4d96ff #ffb703 #2ec4b6 #9b5de5 #f15bb5 #06d6a0].freeze
     GOLD = [0.78, 0.11, 80].freeze
+    # Hues (OKLCH) that turn brown when made deep and dark; deep colours avoid them
+    MUDDY = (35..115).freeze
 
     # header / footer / top bar: which colour each one takes
     #   page    same as the page          brand   the deep brand colour
@@ -38,7 +60,7 @@ module DesignEngine
         header: 'brand', footer: 'accent', top: 'page', heading: 'bar',
         layouts: [
           [%w[hero boxed], %w[story intro], %w[categories mosaic], %w[banner promo], %w[products square], %w[promises strip], %w[faq list]],
-          [%w[hero boxed], %w[categories mosaic], %w[products square], %w[banner promo], %w[story intro], %w[faq list]]
+          [%w[slider full], %w[story intro], %w[categories mosaic], %w[products square], %w[banner promo], %w[faq list]]
         ]
       },
       'market' => {
@@ -46,8 +68,8 @@ module DesignEngine
         shape: 'soft', density: 'compact', tone: 'light', ratio: '1/1', frame: 'plain',
         header: 'accent', footer: 'brand', top: 'brand', heading: 'plain',
         layouts: [
-          [%w[hero split], %w[promises strip], %w[categories strip], %w[products compact], %w[banner centered], %w[collection compact], %w[faq list]],
-          [%w[hero full_bleed], %w[categories strip], %w[products compact], %w[promises icons], %w[collection compact], %w[faq list]]
+          [%w[hero split], %w[promises strip], %w[categories strip], %w[products compact], %w[banner centered], %w[look full], %w[faq list]],
+          [%w[slider full], %w[promises strip], %w[categories strip], %w[products compact], %w[look full], %w[faq list]]
         ]
       },
       'luxury' => {
@@ -94,14 +116,24 @@ module DesignEngine
       end
 
       hue = Palette.to_oklch(tokens['palette']['accent'])[2]
-      accent = owner_accent || accent_for(name, hue, rng)
+      pair = pair_for(name, rng)
+      accent = owner_accent || (pair ? pair[1] : accent_for(name, hue, rng))
       background = owner_background || background_for(name, hue)
       palette = Palette.build(accent: accent, background: background, tone: style[:tone])
-      tokens['palette'] = with_brand(palette, hue: hue, deep: name == 'luxury' ? nil : 0.25)
+      tokens['palette'] =
+        if name == 'luxury' then with_brand(palette, deep: nil)
+        elsif pair then with_brand(palette, brand: pair[0])
+        else with_brand(palette, hue: Palette.to_oklch(accent)[2])
+        end
       tokens['fonts'] = style[:fonts][rng.rand(style[:fonts].size)]
       tokens.merge!('shape' => style[:shape], 'density' => style[:density], 'photo_ratio' => style[:ratio],
                     'photo_frame' => style[:frame], 'header' => style[:header], 'footer' => style[:footer],
                     'top' => style[:top], 'heading' => style[:heading])
+      # A footer in the accent colour only when the accent is light (neon yellow, lime, aqua):
+      # a big block of a strong dark accent (hot red, royal blue) looks cheap
+      if tokens['footer'] == 'accent' && Palette.luminance(tokens['palette']['accent']) < 0.45
+        tokens['footer'] = 'brand'
+      end
 
       layout = style[:layouts][rng.rand(style[:layouts].size)]
       layout.map do |type, variant|
@@ -113,19 +145,19 @@ module DesignEngine
       end
     end
 
+    def pair_for(name, rng)
+      list = { 'bold' => BOLD_PAIRS, 'market' => MARKET_PAIRS }[name]
+      list && list[rng.rand(list.size)]
+    end
+
     def accent_for(name, hue, rng)
       case name
-      when 'bold'
-        # a vivid colour far from the brand's own hue, so the two stand apart
-        far = VIVID.select { |_, _, h| angle(h, hue) >= 70 }
-        l, c, h = (far.empty? ? VIVID : far)[rng.rand(far.empty? ? VIVID.size : far.size)]
-        Palette.from_oklch(l, c, h)
+      when 'playful'
+        PLAYFUL_ACCENTS[rng.rand(PLAYFUL_ACCENTS.size)]
       when 'luxury'
         Palette.from_oklch(GOLD[0] + rng.rand(-0.03..0.03), GOLD[1], GOLD[2] + rng.rand(-10.0..10.0))
       when 'market'
         Palette.from_oklch(0.56, 0.19, hue)
-      when 'playful'
-        Palette.from_oklch(0.7, 0.18, (hue + rng.rand(-20.0..20.0)) % 360)
       end
     end
 
@@ -137,13 +169,20 @@ module DesignEngine
       end
     end
 
-    # Adds the deep brand colour (header / footer / promo band) and the text on it
-    def with_brand(palette, hue: nil, deep: 0.25)
+    # Adds the deep brand colour (header / footer / promo band) and the text on it: the
+    # pair's own, or a deep shade of the hue (never a muddy brown: those hues get navy)
+    def with_brand(palette, hue: nil, deep: 0.25, brand: nil)
       palette = palette.dup
       hue ||= Palette.to_oklch(palette['accent'])[2]
-      brand = deep ? Palette.from_oklch(deep, 0.06, hue) : palette['background']
+      hue = 255 if MUDDY.cover?(hue.round)
+      brand ||= deep ? Palette.from_oklch(deep, 0.06, hue) : palette['background']
       palette['brand'] = brand
       palette['on_brand'] = Palette.best_text_on(brand)
+      # A light accent (neon yellow, lime) darkened enough to read as link text turns olive:
+      # links and prices use the deep brand colour instead
+      if Palette.luminance(palette['accent']) > 0.45 && Palette.contrast(brand, palette['background']) >= 4.5
+        palette['link'] = brand
+      end
       palette
     end
 

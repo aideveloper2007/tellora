@@ -1,5 +1,6 @@
 """Page editor: turns a store owner's request in the builder chat into changes to
-their home page sections ("add a categories section", "show 16 products",
+their home page sections ("add a categories section", "show 16 products", "add a slider",
+"add this video https://youtu.be/...", "countdown for our Diwali sale until 2 November",
 "remove the story", "change the headline to ..."), their header menu ("add Dresses to
 the menu", "remove Blog") and the top bar ("change the top bar to ...", "hide it").
 
@@ -8,6 +9,7 @@ saved, so this module only has to describe the change.
 """
 import json
 import logging
+from datetime import date
 from typing import Any, Dict, List
 
 from app.services.claude_llm import get_claude_llm
@@ -28,6 +30,21 @@ faq         Questions and answers. Settings: title, items [{question, answer}] (
 text        A block of text. Settings: title, text (paragraphs separated by a blank line).
 reviews     Customer reviews. Settings: title, items [{quote, name}]. ONLY with reviews
             the owner wrote in their request, word for word. Never invent a review.
+slider      Big photo slides at the very top (usually instead of hero). Settings: slides
+            [{title, text, cta, link}] (max 5). Leave slides [] to show the hero and the top
+            categories automatically. link: a path like "/products" or "/t/<permalink>".
+            Photos are uploaded by the owner in the builder's Photos panel. Only once.
+video       A video. Settings: url (a YouTube, Vimeo, or https .mp4 address the OWNER gave;
+            never invent one), title, text. Without a url from the owner, do not add it:
+            ask for the link in reply. Only once.
+look        "Shop the look": one big photo with 2-4 products beside it. Settings: title,
+            text, count (2-4), category (optional permalink). Only once.
+brands      Brand logos or names. Settings: title, items [{name, link}] (max 12). Only brand
+            names the owner gave or that appear in the categories/description. Logos are
+            uploaded in the Photos panel. Only once.
+countdown   An offer with a live timer. Settings: title, text, ends_at ("YYYY-MM-DD" or
+            "YYYY-MM-DDTHH:MM", in the future), cta, link. Only offers the owner asked for;
+            never invent discounts. Hidden by itself when it ends. Only once.
 """
 
 PROMPT = """You edit the home page of an online store called "{store_name}".
@@ -53,6 +70,8 @@ The header menu now (label | kind | target), top to bottom:
 The top bar (a thin line of text above the header) now says:
 \"\"\"{announcement}\"\"\"
 
+Today is {today}.
+
 The owner asks:
 \"\"\"{request}\"\"\"
 
@@ -62,9 +81,11 @@ Decide what kind of request this is:
 - "design": only colours, fonts, style, mood, spacing, photos' look. Not for you.
 - "both": a layout part AND a design part. Do the layout part; put the design part,
   in the owner's words, in design_request.
-- "unsupported": something the page cannot do (a video, a map, a pop-up, a new page,
-  a section type not in the list, a category that does not exist...). Say so kindly
-  in reply and suggest the closest thing that is possible.
+- "unsupported": something the page cannot do (a map, a pop-up, a new page, a section
+  type not in the list, a category that does not exist...). Say so kindly in reply and
+  suggest the closest thing that is possible.
+- Photos: the owner changes photos in the builder's Photos panel (left side, under
+  Design). When they ask to change a photo, say so in reply (kind "unsupported").
 
 Rules:
 - Return the COMPLETE new list in "sections" (all sections, in order), not only the changes.
@@ -135,6 +156,7 @@ def edit_page(request: str, store_name: str, description: str, sections: List[Di
         menu=menu_lines,
         menu_note=menu_note,
         announcement=(announcement or "(hidden)")[:300],
+        today=date.today().isoformat(),
         request=(request or "")[:500],
     )
     message = llm._create_message(max_tokens=4000,

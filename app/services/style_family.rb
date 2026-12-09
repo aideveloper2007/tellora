@@ -65,7 +65,10 @@ class StyleFamily
 
   # The engine stylesheet every store with a design of its own uses (bump after changing it)
   ENGINE_CSS = '/design_engine/engine.css'
-  ENGINE_CSS_VERSION = 2
+  ENGINE_CSS_VERSION = 3
+  # Extra home page sections (slider, video, shop the look, brands, countdown): every store
+  SECTIONS_CSS = '/design_engine/sections.css'
+  SECTIONS_CSS_VERSION = 1
 
   DEFAULT = 'warm_artisan'
 
@@ -111,6 +114,7 @@ class StyleFamily
         lines << %(<link rel="stylesheet" href="/families/#{key}.css?v=#{family[:version]}">)
         lines.concat(brand_code(family, brand)) if brand.present?
       end
+      lines << %(<link rel="stylesheet" href="#{SECTIONS_CSS}?v=#{SECTIONS_CSS_VERSION}">)
       lines << END_MARK
       lines.join("\n")
     end

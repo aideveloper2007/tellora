@@ -128,6 +128,25 @@
     .picker .button-quiet:hover { background: var(--mist); }
     @media (max-width: 760px) { .picker-grid { grid-template-columns: 1fr; } }
 
+    /* Photos: the owner's own photos for each place on the home page */
+    .photos { margin-top: 0.75rem; border: 1px solid var(--line); border-radius: 10px; }
+    .photos summary { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem 0.75rem; font-weight: 600; font-size: 0.88rem; cursor: pointer; list-style: none; }
+    .photos summary::-webkit-details-marker { display: none; }
+    .photos summary::after { content: '+'; font-size: 1.1rem; color: var(--muted); }
+    .photos[open] summary::after { content: '–'; }
+    .photos summary small { margin-left: 0.4rem; font-weight: 500; color: var(--muted); }
+    .photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; padding: 0 0.75rem 0.75rem; }
+    .photo-tile { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+    .photo-thumb { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--mist); border: 1px dashed var(--line); display: grid; place-items: center; color: var(--muted); font-size: 0.7rem; }
+    .photo-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .photo-thumb .mine { position: absolute; left: 0.3rem; top: 0.3rem; padding: 0.1rem 0.35rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.62rem; font-weight: 700; }
+    .photo-tile strong { font-size: 0.74rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .photo-actions { display: flex; gap: 0.3rem; }
+    .photo-actions button { flex: 1; padding: 0.3rem 0.2rem; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; font-size: 0.72rem; font-weight: 600; cursor: pointer; }
+    .photo-actions button:hover { border-color: var(--ink); }
+    .photo-actions button:disabled { opacity: 0.55; cursor: wait; }
+    .photos-note { margin: 0; padding: 0 0.75rem 0.75rem; color: var(--muted); font-size: 0.74rem; }
+
     .own-design { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--line); border-radius: 10px; }
     .own-design[data-active="true"] { border-style: solid; border-color: var(--ink); }
     .own-design-text { margin: 0; font-size: 0.82rem; line-height: 1.35; color: var(--muted); }
@@ -188,6 +207,13 @@
         <p class="styles-label">Design</p>
         <div id="design-panel" aria-live="polite"></div>
 
+        <details class="photos" id="photos">
+          <summary>Photos <small id="photos-count"></small></summary>
+          <div class="photo-grid" id="photo-grid"></div>
+          <p class="photos-note">Your own photos replace ours. JPG, PNG or WebP, up to 10 MB.</p>
+          <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp" hidden>
+        </details>
+
         <div class="own-design" id="own-design" data-active="<%= @design_state == 'custom' %>">
           <p class="own-design-text">
             <strong>Have your own design?</strong>
@@ -206,6 +232,8 @@
         <button type="button">Add a section with our categories</button>
         <button type="button">Show 12 products on the home page</button>
         <button type="button">Add an FAQ section</button>
+        <button type="button">Add a slider at the top</button>
+        <button type="button">Add a countdown offer for Diwali</button>
         <button type="button">Darker, more premium colours</button>
       </div>
 
@@ -530,6 +558,93 @@
       });
 
       renderPanel();
+
+      // Photos: upload or remove the owner's own photo for each place on the page
+      var photoGrid = document.getElementById('photo-grid');
+      var photoFile = document.getElementById('photo-file');
+      var photoCount = document.getElementById('photos-count');
+      var photos = <%= raw json_escape(@photos.to_json) %>;
+      var photoSlot = null;
+
+      function renderPhotos() {
+        photoGrid.textContent = '';
+        var mine = 0;
+        photos.forEach(function (p) {
+          if (p.owner) mine += 1;
+          var tile = el('div', { class: 'photo-tile' });
+          var thumb = el('div', { class: 'photo-thumb' });
+          if (p.url) {
+            thumb.appendChild(el('img', { src: p.url, alt: '' }));
+            if (p.owner) thumb.appendChild(el('span', { class: 'mine' }, 'Yours'));
+          } else {
+            thumb.appendChild(document.createTextNode('No photo'));
+          }
+          tile.appendChild(thumb);
+          tile.appendChild(el('strong', { title: p.label }, p.label));
+          var actions = el('div', { class: 'photo-actions' });
+          var up = el('button', { type: 'button' }, p.url ? 'Replace' : 'Upload');
+          up.addEventListener('click', function () { photoSlot = p.slot; photoFile.value = ''; photoFile.click(); });
+          actions.appendChild(up);
+          if (p.url) {
+            var rm = el('button', { type: 'button' }, 'Remove');
+            rm.addEventListener('click', function () {
+              if (!window.confirm('Remove this photo from the page?')) return;
+              var body = new FormData(); body.append('slot', p.slot); body.append('remove', '1');
+              sendPhoto(body);
+            });
+            actions.appendChild(rm);
+          }
+          tile.appendChild(actions);
+          photoGrid.appendChild(tile);
+        });
+        photoCount.textContent = photos.length ? '(' + mine + ' of ' + photos.length + ' yours)' : '';
+        document.getElementById('photos').hidden = !photos.length;
+      }
+
+      function sendPhoto(body) {
+        if (busy) return;
+        setBusy(true);
+        photoGrid.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+        frameWrap.classList.add('is-updating');
+        fetch('/tellora/builder/photo', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-Token': csrf }, body: body })
+          .then(function (r) { return r.json().catch(function () { return { error: 'The photo could not be saved (error ' + r.status + ').' }; }).then(function (d) { return { ok: r.ok, data: d }; }); })
+          .then(function (res) {
+            if (!res.ok) throw new Error(res.data.error || 'The photo could not be saved.');
+            photos = res.data.photos || photos;
+            frame.addEventListener('load', function onLoad() {
+              frame.removeEventListener('load', onLoad);
+              frameWrap.classList.remove('is-updating');
+              add(res.data.message, 'msg-ai');
+              setBusy(false);
+              renderPhotos();
+            });
+            frame.src = '/?v=' + Date.now();
+          })
+          .catch(function (err) {
+            frameWrap.classList.remove('is-updating');
+            add(err.message, 'msg-error');
+            setBusy(false);
+            renderPhotos();
+          });
+      }
+
+      photoFile.addEventListener('change', function () {
+        var file = photoFile.files[0];
+        if (!file || !photoSlot) return;
+        if (file.size > 10 * 1024 * 1024) { add('The photo is larger than 10 MB.', 'msg-error'); return; }
+        var body = new FormData(); body.append('slot', photoSlot); body.append('file', file);
+        sendPhoto(body);
+      });
+
+      // After a chat change the page may have new photo places (a slider, shop the look...)
+      function refreshPhotos() {
+        fetch('/tellora/builder/photos', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) { if (d && d.photos) { photos = d.photos; renderPhotos(); } })
+          .catch(function () {});
+      }
+      frame.addEventListener('load', function () { if (!busy) return; setTimeout(refreshPhotos, 300); });
+      renderPhotos();
 
       // "Choose your design": the store's current design + 3 others, live
       var picker = document.getElementById('design-picker');

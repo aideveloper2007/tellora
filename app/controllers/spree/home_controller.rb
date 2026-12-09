@@ -38,7 +38,7 @@ module Spree
       elsif using_genai_theme? && (family = PagePlan.family_of(current_genai_theme))
         @style_family = family
         @page_plan = PagePlan.read(current_genai_theme)
-        @plan_images = PagePlan::IMAGE_SLOTS.index_with { |slot| PagePlan.image(current_genai_theme, slot) }
+        @plan_images = PagePlan.images(current_genai_theme)
         @sections = PageLayout.read(current_genai_theme)
         preview_design(params[:tl_design]) if params[:tl_design].present?
         @section_data = section_data(@sections)
@@ -137,10 +137,22 @@ module Spree
     #   products   -> { products: [...] }
     #   collection -> { taxon:, products: [...] }
     #   categories -> { categories: [{ taxon:, image: }] }
+    #   slider     -> { slides: [{ title, text, cta, link, image }] }
+    #   look       -> { products: [...] }
+    #   countdown  -> { ends_at: Time } (nothing when the offer has ended: the section is skipped)
     def section_data(sections)
       categories = nil
       sections.each_with_index.each_with_object({}) do |(section, index), data|
         case section['type']
+        when 'slider'
+          categories ||= PageLayout.categories(current_store)
+          data[index] = { slides: slides_for(section, categories) }
+        when 'look'
+          taxon = section['category'].present? ? PageLayout.find_category(current_store, section['category']) : nil
+          data[index] = { products: home_products(section['count'] || 3, taxon: taxon) }
+        when 'countdown'
+          ends = PageLayout.countdown_end(section)
+          data[index] = { ends_at: ends } if ends && ends > Time.current
         when 'products'
           data[index] = { products: home_products(section['count'] || FAMILY_PRODUCT_LIMIT) }
         when 'collection'
@@ -151,6 +163,29 @@ module Spree
           data[index] = { categories: categories.first(section['count'] || 6).map { |t| { taxon: t, image: category_image(t) } } }
         end
       end
+    end
+
+    # The slider's slides: the owner's own (with their photos), or the hero followed by the
+    # store's top categories, each with its photo
+    def slides_for(section, categories)
+      own = Array(section['slides'])
+      if own.any?
+        return own.each_with_index.map do |slide, i|
+          slide.merge('image' => @plan_images["slide_#{i + 1}"] || (i.zero? ? @plan_images['hero'] : nil),
+                      'link' => slide['link'].presence || spree.products_path)
+        end
+      end
+
+      hero = @page_plan['hero'] || {}
+      first = { 'title' => [hero['title'], hero['emphasis']].compact_blank.join(' '), 'text' => hero['lede'].to_s,
+                'cta' => hero['primary_cta'].to_s, 'link' => spree.products_path,
+                'image' => @plan_images['slide_1'] || @plan_images['hero'] }
+      rest = categories.first(PageLayout::MAX_SLIDES - 1).each_with_index.map do |taxon, i|
+        { 'title' => taxon.name.to_s, 'text' => '', 'cta' => Spree.t(:shop_now, default: 'Shop now'),
+          'link' => (spree.nested_taxons_path(taxon.permalink) rescue "/t/#{taxon.permalink}"),
+          'image' => @plan_images["slide_#{i + 2}"] || category_image(taxon) }
+      end
+      [first] + rest.first(3)
     end
 
     # The category's own picture, or the photo of its newest product

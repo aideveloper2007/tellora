@@ -1,0 +1,49 @@
+<%# A video from YouTube, Vimeo or an .mp4/.webm address. The player only loads when the
+    visitor presses play (the page stays fast); without JavaScript the play button opens the
+    video. locals: dom_id, section %>
+<% provider = section['provider'] %>
+<% if %w[youtube vimeo file].include?(provider) %>
+  <% embed = case provider
+             when 'youtube' then "https://www.youtube-nocookie.com/embed/#{section['id']}?autoplay=1&rel=0"
+             when 'vimeo' then "https://player.vimeo.com/video/#{section['id']}?autoplay=1"
+             end %>
+  <% watch = provider == 'file' ? section['src'] : section['url'] %>
+  <% poster = provider == 'youtube' ? "https://i.ytimg.com/vi/#{section['id']}/hqdefault.jpg" : nil %>
+  <section class="tl-section tl-video<%= ' tl-video--wide' if section['title'].blank? && section['text'].blank? %>" id="<%= dom_id %>"<% if section['title'].present? %> aria-labelledby="<%= dom_id %>-title"<% end %>>
+    <div class="tl-wrap tl-video-grid">
+      <% if section['title'].present? || section['text'].present? %>
+        <div class="tl-video-text">
+          <% if section['title'].present? %><h2 id="<%= dom_id %>-title"><%= section['title'] %></h2><% end %>
+          <% if section['text'].present? %><p><%= section['text'] %></p><% end %>
+        </div>
+      <% end %>
+      <div class="tl-video-frame" data-tl-video data-provider="<%= provider %>" data-embed="<%= embed %>" data-src="<%= section['src'] %>">
+        <% if poster %><img src="<%= poster %>" alt="" loading="lazy" decoding="async"><% end %>
+        <a class="tl-video-play" href="<%= watch %>" target="_blank" rel="noopener" aria-label="Play video<%= ": #{section['title']}" if section['title'].present? %>">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+        </a>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var box = document.querySelector('#<%= dom_id %> [data-tl-video]');
+        if (!box || box.dataset.ready) return;
+        box.dataset.ready = '1';
+        box.querySelector('.tl-video-play').addEventListener('click', function (e) {
+          e.preventDefault();
+          var player;
+          if (box.dataset.provider === 'file') {
+            player = document.createElement('video');
+            player.src = box.dataset.src; player.controls = true; player.autoplay = true; player.playsInline = true;
+          } else {
+            player = document.createElement('iframe');
+            player.src = box.dataset.embed; player.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+            player.allowFullscreen = true; player.title = 'Video';
+          }
+          box.innerHTML = '';
+          box.appendChild(player);
+        });
+      })();
+    </script>
+  </section>
+<% end %>

@@ -1,0 +1,81 @@
+<%# Big slides at the top: photo, title, short text, one button. Works as a swipe row
+    without JavaScript; the script adds arrows, dots, auto-play (6 s, paused on hover or
+    focus, off for "reduce motion") and keyboard keys. locals: dom_id, slides %>
+<% list = Array(local_assigns[:slides]) %>
+<% if list.any? %>
+<section class="tl-slider" id="<%= dom_id %>" data-tl-slider aria-roledescription="carousel" aria-label="<%= current_store.name %>">
+  <div class="tl-slides" data-track tabindex="0">
+    <% list.each_with_index do |slide, i| %>
+      <div class="tl-slide" role="group" aria-roledescription="slide" aria-label="<%= i + 1 %> / <%= list.size %>">
+        <%= render 'storefront_sections/photo', image: slide['image'], width: 1600, height: 800, alt: '', label: '', klass: 'tl-slide-photo', eager: i.zero? %>
+        <div class="tl-slide-text">
+          <% if i.zero? %><h2 class="tl-slide-title"><%= slide['title'] %></h2><% else %><p class="tl-slide-title"><%= slide['title'] %></p><% end %>
+          <% if slide['text'].present? %><p class="tl-slide-lede"><%= slide['text'] %></p><% end %>
+          <% if slide['cta'].present? %><a class="tl-btn" href="<%= slide['link'].presence || spree.products_path %>"<%= ' tabindex="-1"'.html_safe unless i.zero? %>><%= slide['cta'] %></a><% end %>
+        </div>
+      </div>
+    <% end %>
+  </div>
+  <% if list.size > 1 %>
+    <div class="tl-slider-bar">
+      <button type="button" class="tl-slider-arrow" data-prev aria-label="Previous slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="tl-slider-dots">
+        <% list.each_index do |i| %><button type="button" data-dot="<%= i %>" aria-label="Slide <%= i + 1 %>"<%= ' aria-current="true"'.html_safe if i.zero? %>></button><% end %>
+      </div>
+      <button type="button" class="tl-slider-arrow" data-next aria-label="Next slide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button type="button" class="tl-slider-pause" data-pause aria-label="Pause slides" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg></button>
+    </div>
+    <script>
+      (function () {
+        var root = document.getElementById(<%= raw dom_id.to_json %>);
+        if (!root || root.dataset.ready) return;
+        root.dataset.ready = '1';
+        var track = root.querySelector('[data-track]');
+        var slides = root.querySelectorAll('.tl-slide');
+        var dots = root.querySelectorAll('[data-dot]');
+        var pause = root.querySelector('[data-pause]');
+        var current = 0, timer = null, stopped = false, hovering = false;
+        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        function go(i, smooth) {
+          current = (i + slides.length) % slides.length;
+          track.scrollTo({ left: current * track.clientWidth, behavior: smooth === false || still ? 'auto' : 'smooth' });
+        }
+        function mark() {
+          var i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+          current = Math.max(0, Math.min(slides.length - 1, i));
+          dots.forEach(function (d, n) { if (n === current) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); });
+          slides.forEach(function (s, n) { s.querySelectorAll('a').forEach(function (a) { a.tabIndex = n === current ? 0 : -1; }); });
+        }
+        function play() {
+          clearInterval(timer);
+          if (stopped || still || hovering) return;
+          timer = setInterval(function () { if (!document.hidden) go(current + 1); }, 6000);
+        }
+        var t;
+        track.addEventListener('scroll', function () { clearTimeout(t); t = setTimeout(mark, 80); });
+        root.querySelector('[data-prev]').addEventListener('click', function () { go(current - 1); play(); });
+        root.querySelector('[data-next]').addEventListener('click', function () { go(current + 1); play(); });
+        dots.forEach(function (d) { d.addEventListener('click', function () { go(Number(d.dataset.dot)); play(); }); });
+        pause.addEventListener('click', function () {
+          stopped = !stopped;
+          pause.setAttribute('aria-pressed', String(stopped));
+          pause.setAttribute('aria-label', stopped ? 'Play slides' : 'Pause slides');
+          pause.classList.toggle('is-stopped', stopped);
+          pause.querySelector('path').setAttribute('d', stopped ? 'M8 5.5v13l11-6.5z' : 'M9 6v12M15 6v12');
+          play();
+        });
+        track.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowRight') { e.preventDefault(); go(current + 1); }
+          if (e.key === 'ArrowLeft') { e.preventDefault(); go(current - 1); }
+        });
+        root.addEventListener('mouseenter', function () { hovering = true; play(); });
+        root.addEventListener('mouseleave', function () { hovering = false; play(); });
+        root.addEventListener('focusin', function () { hovering = true; play(); });
+        root.addEventListener('focusout', function () { hovering = false; play(); });
+        window.addEventListener('resize', function () { go(current, false); });
+        play();
+      })();
+    </script>
+  <% end %>
+</section>
+<% end %>

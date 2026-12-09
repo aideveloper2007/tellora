@@ -1,0 +1,30 @@
+<%# "Shop the look": one big photo, and the products in it beside it.
+    locals: dom_id, section, image, products %>
+<% list = Array(local_assigns[:products]) %>
+<% if list.any? %>
+<section class="tl-section tl-look" id="<%= dom_id %>" aria-labelledby="<%= dom_id %>-title">
+  <div class="tl-wrap tl-look-grid">
+    <%= render 'storefront_sections/photo', image: local_assigns[:image] || list.first.default_image, width: 900, height: 1100, alt: '', label: current_store.name, klass: 'tl-look-photo' %>
+    <div class="tl-look-side">
+      <div class="tl-head tl-look-head">
+        <div>
+          <h2 id="<%= dom_id %>-title"><%= section['title'].presence || 'Shop the look' %></h2>
+          <% if section['text'].present? %><p><%= section['text'] %></p><% end %>
+        </div>
+      </div>
+      <ul class="tl-look-list">
+        <% list.each do |product| %>
+          <li>
+            <a class="tl-look-item" href="<%= spree.product_path(product) %>" data-turbo-frame="_top">
+              <%= render 'storefront_sections/photo', image: product.default_image, width: 240, height: 240, alt: '', label: '', klass: 'tl-look-thumb' %>
+              <span class="tl-look-name"><%= product.name %></span>
+              <span class="tl-look-price"><%= tl_price(product) %></span>
+            </a>
+          </li>
+        <% end %>
+      </ul>
+      <a class="tl-btn" href="<%= spree.products_path %>">Shop all</a>
+    </div>
+  </div>
+</section>
+<% end %>

@@ -15,12 +15,24 @@
 #   faq          questions and answers         title, items [{ question, answer }]
 #   text         a block of text               title, text
 #   reviews      the owner's real reviews      title, items [{ quote, name }]
+#   slider       big slides at the top         slides [{ title, text, cta, link }] (photos: PagePlan
+#                                              slots slide_1..slide_5); none = the hero + top categories
+#   video        a video (YouTube, Vimeo, mp4) url, title, text  (+ provider and id / src, worked out here)
+#   look         "shop the look": one photo    title, text, count (2-4), category; photo slot 'look'
+#                with products beside it
+#   brands       brand logos or names          title, items [{ name, link }] (logos: slots brand_1..brand_12)
+#   countdown    an offer with a live timer    title, text, ends_at (YYYY-MM-DD or YYYY-MM-DDTHH:MM), cta, link;
+#                                              not shown once it has ended
 #
 # Stores without a saved list get DEFAULT, which is exactly the page they had before.
 class PageLayout
   PLAN_TYPES = %w[hero promises story steps banner].freeze
-  TYPES = (PLAN_TYPES + %w[products collection categories faq text reviews]).freeze
-  MAX_SECTIONS = 14
+  OWN_TYPES = %w[slider video look brands countdown].freeze
+  TYPES = (PLAN_TYPES + %w[products collection categories faq text reviews] + OWN_TYPES).freeze
+  ONCE_TYPES = (PLAN_TYPES + OWN_TYPES).freeze # each at most once on the page
+  MAX_SECTIONS = 16
+  MAX_SLIDES = 5
+  MAX_BRANDS = 12
 
   DEFAULT = [
     { 'type' => 'hero' },
@@ -34,10 +46,16 @@ class PageLayout
   COUNTS = {
     'products' => [4, 24, 8],
     'collection' => [4, 24, 8],
-    'categories' => [2, 12, 6]
+    'categories' => [2, 12, 6],
+    'look' => [2, 4, 3]
   }.freeze
 
-  LIMITS = { title: 90, subtitle: 200, text: 1500, question: 160, answer: 600, quote: 400, name: 60 }.freeze
+  LIMITS = { title: 90, subtitle: 200, text: 1500, question: 160, answer: 600, quote: 400, name: 60,
+             short: 60, slide_text: 220, url: 500 }.freeze
+
+  YOUTUBE = %r{\Ahttps?://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})}
+  VIMEO = %r{\Ahttps?://(?:www\.|player\.)?vimeo\.com/(?:video/)?(\d{6,12})}
+  MP4 = %r{\Ahttps://[^\s"'<>]+\.(?:mp4|webm)(?:\?[^\s"'<>]*)?\z}i
 
   class << self
     # The page's sections, always valid (DEFAULT when nothing was saved)
@@ -84,10 +102,11 @@ class PageLayout
         item = item.stringify_keys
         type = item['type'].to_s
         next unless TYPES.include?(type)
-        next if PLAN_TYPES.include?(type) && seen.include?(type)
+        next if ONCE_TYPES.include?(type) && seen.include?(type)
 
-        seen << type
-        clean(type, item, owner: owner, known_quotes: known_quotes, keep_reviews: keep_reviews)
+        section = clean(type, item, owner: owner, known_quotes: known_quotes, keep_reviews: keep_reviews)
+        seen << type if section
+        section
       end.first(MAX_SECTIONS)
     end
 
@@ -99,6 +118,33 @@ class PageLayout
         end
         "#{index + 1}. #{section['type']}#{" (#{details.join(', ')})" if details.any?}"
       end.join("\n")
+    end
+
+    # A video address the page can show: { 'provider' => 'youtube'|'vimeo'|'file', 'id' / 'src' }, or nil
+    def video_source(url)
+      url = url.to_s.strip
+      if (m = url.match(YOUTUBE)) then { 'provider' => 'youtube', 'id' => m[1] }
+      elsif (m = url.match(VIMEO)) then { 'provider' => 'vimeo', 'id' => m[1] }
+      elsif url.match?(MP4) then { 'provider' => 'file', 'src' => url }
+      end
+    end
+
+    # A countdown's end as a Time (store time zone), or nil
+    def countdown_end(section)
+      Time.zone.parse(section['ends_at'].to_s)
+    rescue ArgumentError, TypeError
+      nil
+    end
+
+    # A link a section button may use: a path on the store ("/products", "/t/categories/x")
+    # or an https:// address. Anything else (javascript:, data:, //evil) becomes ''.
+    def safe_link(value)
+      link = value.to_s.strip
+      return '' if link.empty? || link.length > LIMITS[:url]
+      return link if link.match?(%r{\A/(?!/)[^\s"'<>]*\z})
+      return link if link.match?(%r{\Ahttps://[^\s"'<>]+\z})
+
+      ''
     end
 
     # ---- categories ----------------------------------------------------------------
@@ -166,6 +212,49 @@ class PageLayout
 
           { 'quote' => quote, 'name' => text(entry['name'], :name) }
         end.first(6)
+      when 'slider'
+        section['slides'] = Array(item['slides']).filter_map do |entry|
+          next unless entry.is_a?(Hash)
+
+          slide = { 'title' => text(entry['title'], :title), 'text' => text(entry['text'], :slide_text),
+                    'cta' => text(entry['cta'], :short), 'link' => safe_link(entry['link']) }
+          slide if slide['title'].present?
+        end.first(MAX_SLIDES)
+      when 'video'
+        section['url'] = text(item['url'], :url)
+        source = video_source(section['url'])
+        return nil unless source # a section without a video it can play is dropped
+
+        section.merge!(source)
+        section['title'] = text(item['title'], :title)
+        section['text'] = text(item['text'], :subtitle)
+      when 'look'
+        min, max, default = COUNTS[type]
+        count = item['count'].to_i
+        section['count'] = count.positive? ? count.clamp(min, max) : default
+        section['title'] = text(item['title'], :title)
+        section['text'] = text(item['text'], :subtitle)
+        section['category'] = item['category'].to_s.strip.downcase.first(150)
+      when 'brands'
+        section['title'] = text(item['title'], :title)
+        section['items'] = Array(item['items']).filter_map do |entry|
+          entry = { 'name' => entry } if entry.is_a?(String)
+          next unless entry.is_a?(Hash)
+
+          name = text(entry['name'], :name)
+          { 'name' => name, 'link' => safe_link(entry['link']) } if name.present?
+        end.first(MAX_BRANDS)
+        return nil if section['items'].empty?
+      when 'countdown'
+        section['title'] = text(item['title'], :title)
+        section['text'] = text(item['text'], :subtitle)
+        section['cta'] = text(item['cta'], :short)
+        section['link'] = safe_link(item['link'])
+        ends = item['ends_at'].to_s.strip
+        return nil unless ends.match?(/\A\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?\z/) && countdown_end('ends_at' => ends)
+
+        section['ends_at'] = ends
+        return nil if section['title'].blank?
       end
       section
     end

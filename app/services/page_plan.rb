@@ -21,10 +21,17 @@
 #
 # The style family is chosen by the store's design (its category), or by the AI when there
 # is no design. Stores moved from another platform keep their own colour and fonts instead.
-# Photos are ThemeImage records with sections plan_hero, plan_story, plan_banner.
+# Photos are ThemeImage records with sections plan_<slot>: hero, story, banner (found by the
+# AI), and the owner's own uploads for any slot (PHOTO_SLOTS: also the slider's slides,
+# "shop the look" and brand logos). An owner's photo always replaces the AI's.
 class PagePlan
   REQUEST_TIMEOUT = 150 # seconds
   IMAGE_SLOTS = %w[hero story banner].freeze
+  PHOTO_SLOTS = (IMAGE_SLOTS + (1..PageLayout::MAX_SLIDES).map { |n| "slide_#{n}" } + %w[look] +
+                 (1..PageLayout::MAX_BRANDS).map { |n| "brand_#{n}" }).freeze
+  OWNER_SOURCE = 'owner-upload'
+  PHOTO_TYPES = %w[image/jpeg image/png image/webp].freeze
+  MAX_PHOTO_BYTES = 10 * 1024 * 1024
   ICONS = %w[leaf truck calendar pin shield gift star return heart sparkle hand clock].freeze
 
   LIMITS = {
@@ -111,6 +118,48 @@ class PagePlan
     # Photo for a section: ThemeImage or nil
     def image(theme, slot)
       theme.theme_images.find_by(section: "plan_#{slot}")
+    end
+
+    # Every photo of the page, by slot ({ 'hero' => ThemeImage, 'slide_1' => ThemeImage, ... })
+    def images(theme)
+      theme.theme_images.where('section LIKE ?', 'plan\\_%').each_with_object({}) do |record, out|
+        slot = record.section.delete_prefix('plan_')
+        out[slot] = record if PHOTO_SLOTS.include?(slot) && record.image.attached?
+      end
+    end
+
+    # The owner's own photo for a slot (builder "Photos"). Raises ArgumentError with a message
+    # for the owner when the file is not a usable photo.
+    def attach_owner_photo!(theme, slot, file)
+      raise ArgumentError, 'Unknown photo place.' unless PHOTO_SLOTS.include?(slot.to_s)
+      raise ArgumentError, 'Choose a photo to upload.' unless file.respond_to?(:read) && file.respond_to?(:size)
+      raise ArgumentError, 'The photo is larger than 10 MB.' if file.size > MAX_PHOTO_BYTES
+
+      type = Marcel::MimeType.for(file.respond_to?(:tempfile) ? file.tempfile : file,
+                                  name: file.try(:original_filename))
+      raise ArgumentError, 'Upload a JPG, PNG or WebP photo.' unless PHOTO_TYPES.include?(type)
+
+      file.rewind if file.respond_to?(:rewind)
+      record = theme.theme_images.find_or_initialize_by(section: "plan_#{slot}")
+      record.image.purge if record.persisted? && record.image.attached?
+      record.source_url = OWNER_SOURCE
+      record.source_attribution = nil
+      record.metadata = { 'owner' => true }.to_json
+      record.save!
+      name = "#{slot}-#{SecureRandom.hex(4)}#{{ 'image/png' => '.png', 'image/webp' => '.webp' }.fetch(type, '.jpg')}"
+      record.image.attach(io: file.respond_to?(:tempfile) ? file.tempfile : file, filename: name, content_type: type)
+      record
+    end
+
+    # Takes a photo off the page (the section then shows its placeholder, or the AI photo it
+    # had is gone too: the owner chose to remove it)
+    def remove_photo!(theme, slot)
+      record = image(theme, slot)
+      return false unless record
+
+      record.image.purge if record.image.attached?
+      record.destroy!
+      true
     end
 
     # ---- AI request ------------------------------------------------------------
@@ -278,7 +327,7 @@ class PagePlan
       PageLayout.copy!(previous_theme, theme) # the owner's own section list (see PageLayout)
       design = DesignEngine::Spec.for(previous_theme)
       DesignEngine::Spec.save!(theme, design) if design # the store keeps its own design
-      IMAGE_SLOTS.each do |slot|
+      PHOTO_SLOTS.each do |slot|
         old = image(previous_theme, slot)
         next unless old&.image&.attached?
 

@@ -23,6 +23,7 @@ module Platform
       @design_state = 'none' if @design_state == 'own' && @design.nil?
       # First visit after the store is built: the owner chooses from 4 designs
       @offer_choices = @design_state == 'own' && !DesignEngine::StoreDesign.picked?(theme)
+      @photos = theme ? photo_slots(theme) : []
     end
 
     # POST /tellora/builder/style  The store's own design, changed by the owner. No AI, about a second.
@@ -162,6 +163,41 @@ module Platform
       render json: { state: 'failed', error: 'The change could not be applied. Please try again.' }
     end
 
+    # GET /tellora/builder/photos  the photo places of the page now (after a chat change)
+    def photos
+      theme = Spree::Store.find_by(id: @build.store_id)&.themes&.find_by(default: true)
+      render json: { photos: theme ? photo_slots(theme) : [] }
+    end
+
+    # POST /tellora/builder/photo  (multipart)
+    #   { slot: "hero", file: <photo> }  the owner's own photo for a place on the home page
+    #   { slot: "hero", remove: 1 }      take the photo off
+    # Answers with the updated list of photo places (what the Photos panel shows).
+    def photo
+      store = Spree::Store.find(@build.store_id)
+      theme = store.themes.find_by(default: true)
+      return render(json: { error: 'Your store has no design yet.' }, status: :conflict) unless theme
+
+      slot = params[:slot].to_s
+      return render(json: { error: 'Unknown photo place.' }, status: :unprocessable_entity) unless PagePlan::PHOTO_SLOTS.include?(slot)
+
+      message =
+        if params[:remove].present?
+          PagePlan.remove_photo!(theme, slot)
+          'The photo was removed.'
+        else
+          PagePlan.attach_owner_photo!(theme, slot, params[:file])
+          'Your photo is on the page.'
+        end
+      store.touch
+      render json: { message: message, photos: photo_slots(theme.reload) }
+    rescue ArgumentError => e
+      render json: { error: e.message }, status: :unprocessable_entity
+    rescue StandardError => e
+      Rails.logger.error("[Builder] photo upload failed: #{e.class} - #{e.message}")
+      render json: { error: 'The photo could not be saved. Please try again.' }, status: :internal_server_error
+    end
+
     # POST /tellora/builder/publish
     def publish
       @build.publish!
@@ -196,6 +232,38 @@ module Platform
       return 'copied' if MirrorDesign.for(theme)
 
       DesignEngine::Spec.for(theme) ? 'own' : 'none'
+    end
+
+    # The photo places of the page as it is now (only those its sections use), with the
+    # photo in each: [{ 'slot', 'label', 'url', 'owner' }]
+    def photo_slots(theme)
+      sections = PageLayout.read(theme)
+      types = sections.map { |s| s['type'] }
+      images = PagePlan.images(theme)
+      slots = []
+      slots << ['hero', 'Top photo'] if types.include?('hero')
+      if (slider = sections.find { |s| s['type'] == 'slider' })
+        count = Array(slider['slides']).size.positive? ? Array(slider['slides']).size : 4
+        (1..count).each { |n| slots << ["slide_#{n}", "Slide #{n}"] }
+      end
+      slots << ['story', 'Story photo'] if types.include?('story') && (DesignEngine::Spec.for(theme)&.dig('sections')&.find { |x| x['type'] == 'story' }&.dig('variant') != 'intro')
+      slots << ['banner', 'Banner photo'] if types.include?('banner')
+      slots << ['look', 'Shop the look photo'] if types.include?('look')
+      if (brands = sections.find { |s| s['type'] == 'brands' })
+        Array(brands['items']).each_with_index { |item, i| slots << ["brand_#{i + 1}", "Logo: #{item['name']}"] }
+      end
+      slots.map do |slot, label|
+        record = images[slot]
+        { 'slot' => slot, 'label' => label, 'url' => record && photo_thumb(record),
+          'owner' => record&.source_url == PagePlan::OWNER_SOURCE }
+      end
+    end
+
+    def photo_thumb(record)
+      helpers = Rails.application.routes.url_helpers
+      helpers.rails_representation_path(record.image.variant(resize_to_limit: [320, 320]), only_path: true)
+    rescue StandardError
+      Rails.application.routes.url_helpers.rails_blob_path(record.image, only_path: true)
     end
 
     def load_build

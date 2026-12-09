@@ -5,6 +5,7 @@
     section in the variant its design chose), or from the style family stylesheet
     (public/families) for older stores without a design of their own. %>
 <% plan = @page_plan %>
+<% @plan_images ||= {} %>
 <% design = @design_override || (DesignEngine::Spec.for(current_genai_theme) rescue nil) %>
 <%# The variant of each section type in the store's design; only variants that exist %>
 <% variants = Array(design && design['sections']).each_with_object({}) do |entry, out|
@@ -52,6 +53,18 @@
       <%= render 'storefront_sections/text', dom_id: "tl-s#{index}", section: section %>
     <% elsif type == 'reviews' %>
       <%= render 'storefront_sections/reviews', dom_id: "tl-s#{index}", section: section %>
+    <% elsif type == 'slider' %>
+      <%= render 'storefront_sections/slider', dom_id: "tl-s#{index}", slides: data[:slides] || [] %>
+    <% elsif type == 'video' %>
+      <%= render 'storefront_sections/video', dom_id: "tl-s#{index}", section: section %>
+    <% elsif type == 'look' %>
+      <%= render 'storefront_sections/look', dom_id: "tl-s#{index}", section: section, image: @plan_images['look'], products: data[:products] || [] %>
+    <% elsif type == 'brands' %>
+      <%= render 'storefront_sections/brands', dom_id: "tl-s#{index}", section: section, logos: @plan_images %>
+    <% elsif type == 'countdown' %>
+      <% if data[:ends_at] %>
+        <%= render 'storefront_sections/countdown', dom_id: "tl-s#{index}", section: section, ends_at: data[:ends_at] %>
+      <% end %>
     <% end %>
   <% end %>
 </div>
