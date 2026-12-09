@@ -53,6 +53,38 @@ module TelloraSectionsHelper
     sentence.truncate(80, separator: ' ')
   end
 
+  # The "was" price when the product is on sale in the visitor's currency, else ''
+  def tl_compare_price(product)
+    price = product.price_in(current_currency)
+    return '' unless price&.amount.present? && price.compare_at_amount.present? && price.compare_at_amount > price.amount
+
+    price.display_compare_at_amount.to_s
+  rescue StandardError
+    ''
+  end
+
+  # "-20%" for a product on sale, else nil
+  def tl_sale_label(product)
+    price = product.price_in(current_currency)
+    return nil unless price&.amount.present? && price.compare_at_amount.present? && price.compare_at_amount > price.amount
+
+    "-#{((1 - (price.amount / price.compare_at_amount)) * 100).round}%"
+  rescue StandardError
+    nil
+  end
+
+  # The variant "Add to cart" can add straight from a product card: only for products
+  # without options (size, colour) that can be bought now, else nil (the card links to
+  # the product page to choose)
+  def tl_quick_add_variant(product)
+    return nil if product.has_variants?
+
+    variant = product.default_variant
+    variant if product.available? && variant.respond_to?(:purchasable?) && variant.purchasable?
+  rescue StandardError
+    nil
+  end
+
   def tl_product_category(product)
     taxon = product.taxons.detect { |t| t.parent_id.present? } || product.taxons.first
     taxon&.name.to_s

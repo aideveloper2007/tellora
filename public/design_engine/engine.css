@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Tellora design engine stylesheet  (version 2)
+   Tellora design engine stylesheet  (version 4)
 
    One stylesheet for every store with a design of its own (DesignEngine).
    It has no colours, fonts or sizes of its own: everything comes from the
@@ -93,6 +93,12 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
 }
 .section-announcement-bar .announcement-bar .tracking-widest { letter-spacing: 0.01em !important; font-size: 0.875rem; }
 .section-announcement-bar a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Messages ("Your store is live", "Added to cart") ----------
+   Spree's message bar has no background of its own and lies over the top bar */
+#flashes > div > div { background: var(--de-ink) !important; color: var(--de-bg) !important; box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.5); }
+#flashes .flash-message { color: var(--de-bg) !important; text-transform: none !important; letter-spacing: 0; }
+#flashes button svg { color: var(--de-bg); }
 
 /* ---------- Header ---------- */
 .section-header header nav {
@@ -354,6 +360,13 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
 /* tall: photos in the design's photo shape, words below */
 .tl-products--tall .tl-card-media { aspect-ratio: var(--de-ratio); }
 
+/* Product names in the body font (not loud capitals) on square and compact cards */
+.tl-products--square .tl-card-title, .tl-products--compact .tl-card-title {
+  font-family: var(--de-body); font-weight: 700; text-transform: none; letter-spacing: -0.01em; line-height: 1.3;
+}
+.tl-products--square .tl-card-title { font-size: 1.02rem; }
+.tl-products--square .tl-card-note { display: none; }
+
 /* square: each product in its own card, square photo */
 .tl-products--square .tl-grid { row-gap: clamp(1rem, 2vw, 1.75rem); }
 .tl-products--square .tl-card { background: var(--de-surface); border: 1px solid var(--de-line); border-radius: var(--de-radius); overflow: hidden; transition: border-color 0.2s, box-shadow 0.2s; }
@@ -449,10 +462,10 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
 .tl-hero--boxed .tl-hero-grid > * { grid-area: stack; }
 .tl-hero--boxed .tl-hero-media { position: relative; min-height: clamp(22rem, 44vw, 34rem); border-radius: var(--de-radius); overflow: hidden; }
 .tl-hero--boxed .tl-hero-photo { position: absolute; inset: 0; }
-.tl-hero--boxed .tl-hero-media::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.28); }
+.tl-hero--boxed .tl-hero-media::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.5)); }
 .tl-hero--boxed .tl-hero-text { position: relative; z-index: 1; align-self: center; justify-self: center; text-align: center; color: #ffffff; padding: 2.5rem var(--de-gutter); display: flex; flex-direction: column; align-items: center; }
 .tl-hero--boxed .tl-kicker, .tl-hero--boxed .tl-note, .tl-hero--boxed .tl-photo-label, .tl-hero--boxed .tl-btn-line { display: none; }
-.tl-hero--boxed .tl-hero-title { max-width: 18ch; color: #ffffff; text-transform: uppercase; text-shadow: 0 2px 20px rgba(0, 0, 0, 0.3); }
+.tl-hero--boxed .tl-hero-title { max-width: 24ch; font-size: calc(clamp(2rem, 1.3rem + 2.6vw, 3.6rem) * var(--de-scale)); line-height: 1.04; color: #ffffff; text-transform: uppercase; text-shadow: 0 2px 20px rgba(0, 0, 0, 0.3); }
 .tl-hero--boxed .tl-hero-title em { color: #ffffff; font-style: normal; font-weight: inherit; }
 .tl-hero--boxed .tl-lede { color: rgba(255, 255, 255, 0.9); margin-left: auto !important; margin-right: auto !important; }
 .tl-hero--boxed .tl-actions { justify-content: center; }
@@ -463,6 +476,17 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
 .tl-categories--mosaic .tl-cat { position: relative; overflow: hidden; border-radius: var(--de-radius); }
 .tl-categories--mosaic .tl-cat-photo { aspect-ratio: 4 / 5; }
 .tl-categories--mosaic li:nth-child(-n+2) .tl-cat-photo { aspect-ratio: 16 / 10; }
+.tl-categories--mosaic .tl-count-5 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tl-categories--mosaic .tl-count-5 li { grid-column: span 2; }
+.tl-categories--mosaic .tl-count-5 li:nth-child(-n+2) { grid-column: span 3; }
+.tl-categories--mosaic .tl-count-4, .tl-categories--mosaic .tl-count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tl-categories--mosaic .tl-count-4 li, .tl-categories--mosaic .tl-count-2 li { grid-column: auto; }
+.tl-categories--mosaic .tl-count-4 .tl-cat-photo, .tl-categories--mosaic .tl-count-2 .tl-cat-photo { aspect-ratio: 16 / 10; }
+.tl-categories--mosaic .tl-count-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tl-categories--mosaic .tl-count-3 li { grid-column: auto; }
+.tl-categories--mosaic .tl-count-3 li .tl-cat-photo { aspect-ratio: 4 / 5; }
+.tl-categories--mosaic .tl-count-1 { grid-template-columns: 1fr; }
+.tl-categories--mosaic .tl-count-1 li { grid-column: auto; }
 .tl-categories--mosaic .tl-cat-name {
   position: absolute; right: 0.75rem; bottom: 0.75rem; z-index: 1;
   padding: 0.45rem 0.9rem; background: var(--de-brand); color: var(--de-on-brand);
@@ -483,8 +507,9 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
 .tl-story--intro { padding-top: calc(clamp(1.5rem, 3vw, 2.5rem) * var(--de-space)); padding-bottom: calc(clamp(1.5rem, 3vw, 2.5rem) * var(--de-space)); }
 .tl-story--intro .tl-story-grid { display: block; }
 .tl-story--intro .tl-story-text { max-width: 46rem; }
-.tl-story--intro h2 { font-family: var(--de-body); font-size: 1.15rem; font-weight: 700; text-transform: none; letter-spacing: 0; max-width: none; }
-.tl-story--intro .tl-story-text p { margin-top: 0.9rem !important; font-size: 1rem; max-width: none; }
+.tl-story--intro .tl-story-text { max-width: 52rem; }
+.tl-story--intro h2 { font-family: var(--de-body); font-size: calc(1.4rem * var(--de-scale)); font-weight: 700; text-transform: none; letter-spacing: -0.01em; max-width: none; line-height: 1.25; }
+.tl-story--intro .tl-story-text p { margin-top: 0.9rem !important; font-size: 1.08rem; line-height: 1.7; color: var(--de-ink); max-width: none; }
 .tl-story--intro .tl-signature { display: none; }
 
 /* products compact: many small products, a busy shop */
@@ -537,6 +562,16 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
   .tl-banner--promo .tl-banner-grid { grid-template-columns: 1fr; }
   .tl-banner--promo .tl-banner-text { padding-top: 0; }
   .tl-categories--mosaic .tl-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tl-categories--mosaic .tl-cat-grid li { grid-column: auto; }
+  /* phone: big tiles full width, small ones two by two, never a hole */
+  .tl-categories--mosaic .tl-count-6 li:nth-child(-n+2),
+  .tl-categories--mosaic .tl-count-5 li:nth-child(1),
+  .tl-categories--mosaic .tl-count-3 li:nth-child(1),
+  .tl-categories--mosaic .tl-count-1 li { grid-column: span 2; }
+  .tl-categories--mosaic .tl-cat-grid li .tl-cat-photo { aspect-ratio: 1 / 1; }
+  .tl-categories--mosaic .tl-count-6 li:nth-child(-n+2) .tl-cat-photo,
+  .tl-categories--mosaic .tl-count-5 li:nth-child(1) .tl-cat-photo,
+  .tl-categories--mosaic .tl-count-3 li:nth-child(1) .tl-cat-photo { aspect-ratio: 16 / 10; }
 }
 @media (max-width: 760px) {
   .tl-promise ul { grid-template-columns: 1fr; gap: 1.1rem; }
@@ -549,4 +584,173 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
 }
 @media (hover: none) {
   .tl-card-quick { display: none; }
+}
+
+
+/* ==========================================================================
+   Design system (version 4): one type scale, one spacing scale, one set of
+   component sizes for every store. Comes last so it is the rule everywhere.
+
+     text      body 16px · small 14px minimum · product name 16px · price 18px
+     headings  section 28-36px · hero / slide 34-60px
+     spacing   sections 64-96px · head to content 32-40px · card gaps 16-24px
+     controls  buttons and fields 48px tall · icon buttons 44px · radius from the design
+   ========================================================================== */
+:root {
+  --de-page: 80rem;
+  --de-section: calc(clamp(4rem, 7vw, 6rem) * var(--de-space));
+  --de-h2: calc(clamp(1.75rem, 1.35rem + 1.2vw, 2.25rem) * var(--de-scale) * var(--de-head-size));
+  --de-control: 3rem;
+}
+
+/* Sizes include padding and borders (as in Spree's own styles), so full-width parts never stick out */
+.tl-home *, .tl-home *::before, .tl-home *::after { box-sizing: border-box; }
+
+/* Text */
+.tl-home { font-size: 1rem; line-height: 1.65; }
+.tl-home p { font-size: inherit; }
+.tl-head { margin-bottom: clamp(2rem, 3vw, 2.5rem); align-items: flex-end; }
+.tl-head h2, .tl-text h2, .tl-story h2, .tl-faq h2 { font-size: var(--de-h2); line-height: 1.12; }
+.tl-head p { font-size: 1rem; line-height: 1.6; max-width: 34rem; }
+.tl-link { font-size: 1rem; padding: 0.5rem 0; }
+
+/* Buttons: one size everywhere */
+.tl-btn { min-height: var(--de-control); padding: 0 1.75rem; font-size: 1rem; font-weight: 600; line-height: 1; letter-spacing: 0; white-space: nowrap; }
+.tl-btn:focus-visible { outline: 3px solid var(--de-link); outline-offset: 3px; }
+.btn-primary, .btn-secondary { min-height: var(--de-control); }
+
+/* Top bar: readable */
+.section-announcement-bar .announcement-bar { padding: 0.6rem var(--de-gutter) !important; font-size: 0.875rem !important; line-height: 1.4; }
+.section-announcement-bar .announcement-bar * { font-size: 0.875rem !important; letter-spacing: 0.02em !important; }
+
+/* Header: bigger logo, room between menu items, 44px icon buttons, a clear edge */
+.section-header header nav { box-shadow: 0 1px 0 var(--de-header-line), 0 8px 24px -20px rgba(0, 0, 0, 0.45); }
+#header-logo #site-logo h1, .section-header #site-logo h1 { font-size: calc(clamp(1.45rem, 1.15rem + 0.9vw, 1.9rem) * var(--de-scale)) !important; }
+#site-logo img { max-height: 3.5rem; }
+.section-header .menu-item, .header--nav-link { padding: 0.65rem 0.9rem !important; font-size: 0.98rem !important; }
+.section-header .justify-end { gap: 0.25rem !important; }
+.section-header .justify-end > a, .section-header .justify-end > button, .section-header .justify-end > div > a, .section-header .justify-end > div > button {
+  min-width: 2.75rem; min-height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px;
+}
+.section-header .justify-end > a:hover, .section-header .justify-end > button:hover, .section-header .justify-end > div > a:hover, .section-header .justify-end > div > button:hover { background: rgba(127, 127, 127, 0.14); }
+
+/* Hero */
+.tl-hero-title { font-size: calc(clamp(2.25rem, 1.5rem + 2.8vw, 3.75rem) * var(--de-scale)); line-height: 1.05; }
+.tl-hero--boxed .tl-hero-title { font-size: calc(clamp(2.1rem, 1.4rem + 2.6vw, 3.6rem) * var(--de-scale)); max-width: 20ch; }
+.tl-lede { font-size: 1.125rem; line-height: 1.6; }
+.tl-hero--boxed .tl-hero-text, .tl-hero--full_bleed .tl-hero-text { gap: 0; }
+.tl-hero--boxed .tl-actions, .tl-hero--full_bleed .tl-actions { margin-top: 2rem; }
+
+/* Intro (story "intro"): readable, no big empty gaps */
+.tl-story--intro { padding: calc(clamp(2.5rem, 4vw, 3.5rem) * var(--de-space)) 0; }
+.tl-story--intro .tl-story-text { max-width: 54rem; padding-left: 1.25rem; border-left: 3px solid var(--de-accent); }
+.tl-story--intro h2 { font-size: calc(clamp(1.35rem, 1.15rem + 0.6vw, 1.65rem) * var(--de-scale)); }
+.tl-story--intro .tl-story-text p { font-size: 1.125rem; line-height: 1.7; color: var(--de-ink); }
+
+/* Categories: readable labels, the whole tile is the link */
+.tl-categories--mosaic .tl-cat-name { padding: 0.6rem 1rem; font-size: 0.95rem; letter-spacing: 0.05em; }
+.tl-categories--tiles .tl-cat-name { font-size: calc(1.3rem * var(--de-scale)); }
+.tl-categories--strip .tl-cat-name { font-size: 1rem; }
+.tl-cat:focus-visible { outline: 3px solid var(--de-link); outline-offset: 3px; }
+
+/* Promise strip: the brand colour (the accent stays for buttons and prices), readable */
+.tl-promise--strip { background: var(--de-brand); color: var(--de-on-brand); }
+.tl-promise--strip ul { padding-top: 1.25rem; padding-bottom: 1.25rem; gap: 1.5rem; }
+.tl-promise--strip strong { font-size: 1rem; font-weight: 600; }
+.tl-promise--strip .tl-icon { width: 26px; height: 26px; color: var(--de-brand-accent); }
+.tl-promise strong { font-size: 1.05rem; }
+.tl-promise span { font-size: 0.95rem; line-height: 1.5; }
+.tl-promise .tl-icon { width: 30px; height: 30px; }
+
+/* Promo band: photo and words centred together, a calm second line, a big button */
+.tl-banner--promo { margin-top: clamp(4rem, 7vw, 6rem); }
+.tl-banner--promo .tl-banner-grid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; }
+.tl-banner--promo .tl-banner-photo { margin: calc(-1 * clamp(3rem, 6vw, 5rem)) 0 clamp(2.5rem, 5vw, 4rem); outline: 6px solid var(--de-bg); outline-offset: 0; }
+.tl-banner--promo .tl-banner-text { padding: clamp(2.5rem, 5vw, 4rem) 0; }
+.tl-banner--promo h2 { font-size: calc(clamp(2rem, 1.4rem + 2vw, 3rem) * var(--de-scale)); line-height: 1.06; }
+.tl-banner--promo .tl-banner-text p {
+  margin-top: 1.1rem !important; font-family: var(--de-body); font-style: normal; font-weight: 500;
+  font-size: 1.15rem; line-height: 1.55; color: var(--de-on-brand); opacity: 0.88; max-width: 30rem;
+}
+.tl-banner--promo .tl-banner-text p::before { content: ''; display: block; width: 3rem; height: 3px; margin-bottom: 1rem; background: var(--de-brand-accent); }
+.tl-banner--promo .tl-btn { margin-top: 2rem; padding: 0 2.25rem; }
+.tl-banner .tl-btn { margin-top: 2rem; }
+
+/* Product cards: equal heights, bottoms aligned, readable names and prices, sale badge,
+   wishlist heart, Add to cart */
+.tl-grid { list-style: none; margin: 0; padding: 0; gap: clamp(1rem, 2vw, 1.5rem); row-gap: clamp(1.5rem, 2.5vw, 2rem); align-items: stretch; }
+.tl-card { position: relative; height: 100%; display: flex; flex-direction: column; }
+.tl-card a { color: inherit; text-decoration: none; }
+.tl-card-cover { position: absolute; inset: 0; display: block; }
+.tl-card-media { aspect-ratio: 1 / 1; background: var(--de-surface); }
+.tl-products--tall .tl-card-media { aspect-ratio: var(--de-ratio); }
+.tl-card-body { flex: 1; display: flex; flex-direction: column; padding-top: 0.9rem; }
+.tl-card-meta { order: -1; margin: 0 0 0.3rem !important; font-size: 0.82rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--de-ink-soft); }
+.tl-home .tl-card-title { font-family: var(--de-body); font-weight: 600; font-size: 1rem; line-height: 1.35; text-transform: none; letter-spacing: -0.005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
+.tl-card-title a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tl-card:hover .tl-card-title { text-decoration: none; }
+.tl-card-note { display: none; }
+.tl-card-price { margin-top: 0.5rem !important; display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; font-size: 1.125rem; font-weight: 700; color: var(--de-ink); }
+.tl-products--square .tl-card-price, .tl-products--compact .tl-card-price, .tl-products--tall .tl-card-price { color: var(--de-ink); }
+.tl-price-sale { color: var(--de-link); }
+.tl-price-was { font-size: 0.92rem; font-weight: 500; color: var(--de-ink-soft); }
+.tl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tl-card-actions { margin-top: auto; padding-top: 0.9rem; }
+.tl-card-form { margin: 0; }
+.tl-card-add { width: 100%; min-height: 2.75rem; padding: 0 1rem; font-size: 0.95rem; }
+.tl-card-quick { display: none; }
+.tl-card-badge { position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2; padding: 0.35rem 0.6rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; line-height: 1; }
+.tl-card-badge--sale { background: var(--de-accent); color: var(--de-on-accent); }
+.tl-card-badge--out { background: var(--de-ink); color: var(--de-bg); }
+.tl-card-wish { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 2; }
+.tl-card-wish .tl-wish-btn { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: #111111; cursor: pointer; box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.35); }
+.tl-card-wish .tl-wish-btn:hover { transform: scale(1.06); }
+.tl-card-wish [data-wished-item-target="remove"] { display: none; }
+.tl-products--square .tl-card, .tl-products--compact .tl-card { border: 1px solid var(--de-line); border-radius: var(--de-radius); background: var(--de-surface); overflow: hidden; }
+.tl-products--square .tl-card-body, .tl-products--compact .tl-card-body { padding: 0.9rem 1rem 1rem; }
+.tl-products--square .tl-card-media, .tl-products--compact .tl-card-media { border-radius: 0; border-bottom: 1px solid var(--de-line); }
+.tl-products--tall .tl-card-media { border-radius: var(--de-radius); }
+.tl-products--compact .tl-card-add { min-height: 2.5rem; font-size: 0.88rem; }
+.tl-products--compact .tl-card-meta { display: none; }
+
+/* Newsletter: compact, big field and button */
+.section-newsletter > div { padding-top: clamp(3rem, 5vw, 4rem) !important; padding-bottom: clamp(3rem, 5vw, 4rem) !important; }
+.section-newsletter h2, .section-newsletter .block-heading { font-size: var(--de-h2) !important; }
+.section-newsletter .block-text, .section-newsletter .text-sm { font-size: 1rem !important; line-height: 1.6 !important; }
+.section-newsletter form .relative { min-height: 3.25rem; display: flex; align-items: stretch; }
+.section-newsletter input[type="email"] { min-height: 3.25rem; padding: 0 1rem !important; font-size: 1rem !important; }
+.section-newsletter input[type="submit"].btn-primary { min-height: 3.25rem; padding: 0 1.75rem !important; font-size: 1rem !important; }
+
+/* Footer: readable, bigger logo, empty columns hidden, copyright bar apart */
+#footer #site-logo h1 { font-size: calc(1.6rem * var(--de-scale)) !important; }
+#footer h3 { font-size: 1rem !important; margin-bottom: 0.25rem; }
+#footer ul.uppercase { font-size: 1rem !important; }
+#footer ul li { padding-top: 0.35rem !important; padding-bottom: 0.35rem !important; }
+#footer .grid > div:not(:has(li)) { display: none; }
+#footer .flex-grow.gap-4 > div:not(:has(a)) { display: none; }
+#footer > div.text-sm { font-size: 0.875rem; }
+#footer > div.text-sm .page-container { padding-top: 1.1rem; padding-bottom: 1.1rem; }
+
+/* Small screens */
+@media (max-width: 1024px) {
+  .tl-banner--promo .tl-banner-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .section-header .menu-item, .header--nav-link { padding: 0.75rem 0 !important; }
+  .tl-story--intro .tl-story-text { padding-left: 1rem; }
+}
+@media (max-width: 860px) {
+  /* phone mosaic: big tiles full width, small ones two by two, never a hole (beats the desktop spans) */
+  .tl-categories--mosaic .tl-cat-grid.tl-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tl-categories--mosaic .tl-cat-grid.tl-cat-grid li:nth-child(n) { grid-column: auto; }
+  .tl-categories--mosaic .tl-cat-grid.tl-count-6 li:nth-child(-n+2),
+  .tl-categories--mosaic .tl-cat-grid.tl-count-5 li:nth-child(1),
+  .tl-categories--mosaic .tl-cat-grid.tl-count-3 li:nth-child(1),
+  .tl-categories--mosaic .tl-cat-grid.tl-count-1 li:nth-child(1) { grid-column: span 2; }
+}
+@media (max-width: 560px) {
+  #header-logo #site-logo h1, .section-header #site-logo h1 { font-size: 1.2rem !important; white-space: nowrap; overflow-wrap: normal; }
+  .tl-card-badge { top: 0.5rem; left: 0.5rem; }
+  .tl-card-wish { top: 0.4rem; right: 0.4rem; }
+  .tl-card-add { font-size: 0.88rem; padding: 0 0.5rem; }
 }
