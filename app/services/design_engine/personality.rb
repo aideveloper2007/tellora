@@ -129,11 +129,9 @@ module DesignEngine
       tokens.merge!('shape' => style[:shape], 'density' => style[:density], 'photo_ratio' => style[:ratio],
                     'photo_frame' => style[:frame], 'header' => style[:header], 'footer' => style[:footer],
                     'top' => style[:top], 'heading' => style[:heading])
-      # A footer in the accent colour only when the accent is light (neon yellow, lime, aqua):
-      # a big block of a strong dark accent (hot red, royal blue) looks cheap
-      if tokens['footer'] == 'accent' && Palette.luminance(tokens['palette']['accent']) < 0.45
-        tokens['footer'] = 'brand'
-      end
+      # Never a footer in the accent colour: a big block of it (cyan, hot red, lime) looks
+      # cheap. The footer takes the deep brand colour and the accent only marks it.
+      tokens['footer'] = 'brand' if tokens['footer'] == 'accent'
 
       layout = style[:layouts][rng.rand(style[:layouts].size)]
       layout.map do |type, variant|

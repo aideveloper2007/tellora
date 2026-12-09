@@ -12,6 +12,7 @@
 # the owner's menu and top bar over to it.
 #
 #   StoreNavigation.set_up!(store:, theme:)            # after the products step of a new store
+#   StoreNavigation.set_up_footer!(store:, theme:)     # footer "Company" links and newsletter words
 #   StoreNavigation.set_announcement!(theme, text)     # new store: from its page plan
 #   StoreNavigation.copy!(previous_theme, theme)       # a new design keeps menu and top bar
 #   StoreNavigation.menu(theme)                        # [{ 'label', 'kind', 'target' }] for the AI
@@ -88,6 +89,7 @@ class StoreNavigation
     # A new store's menu: Shop All, its main categories (those with products first), and the
     # blog only when the store has posts. Kept as it is once the owner has changed it.
     def set_up!(store:, theme:)
+      set_up_footer!(store: store, theme: theme)
       return false if blocks_menu?(theme) || customised?(theme)
 
       items = [{ 'kind' => 'shop_all' }]
@@ -133,6 +135,27 @@ class StoreNavigation
       true
     end
 
+    # ---- footer and newsletter -------------------------------------------------------------
+
+    def footer(theme)
+      theme&.layout_sections&.find_by(type: 'Spree::PageSections::Footer')
+    end
+
+    def newsletter(theme)
+      theme&.layout_sections&.find_by(type: 'Spree::PageSections::Newsletter')
+    end
+
+    # Spree leaves the footer's "Company" column empty and the newsletter with its demo words
+    # ("Thank you for choosing us as your trusted online shopping destination."). Fills only
+    # what is still Spree's default, so the owner's own changes in the page builder stay.
+    def set_up_footer!(store:, theme:)
+      fill_company_links!(store, theme)
+      fill_newsletter!(store, theme)
+    rescue StandardError => e
+      Rails.logger.warn("[StoreNavigation] footer not set up: #{e.class} - #{e.message}")
+      false
+    end
+
     # Words for a new store's top bar, from its page plan (no extra AI call):
     # its three promises, e.g. "Cooked to order · Delivered to your door · Made in one kitchen"
     def plan_announcement(plan)
@@ -161,6 +184,7 @@ class StoreNavigation
       end
       text = announcement(from_theme)
       set_announcement!(to_theme, text) if announcement_section(from_theme)
+      set_up_footer!(store: to_theme.store, theme: to_theme) if to_theme.respond_to?(:store) && to_theme.store
       set_header_layout!(to_theme, header_layout(from_theme))
       mark_customised!(to_theme) if customised?(from_theme)
     rescue StandardError => e
@@ -168,6 +192,67 @@ class StoreNavigation
     end
 
     private
+
+    NEWSLETTER_DEFAULT_HEADING = 'Subscribe to our newsletter'
+    NEWSLETTER_DEFAULT_TEXT = 'Thank you for choosing us as your trusted online shopping destination.'
+    NEWSLETTER_DEFAULT_BUTTON = 'Submit'
+
+    # Company: Contact us (Spree's contact form, which needs the store's support email), and
+    # the shipping and returns policies once the owner has written them
+    def fill_company_links!(store, theme)
+      section = footer(theme)
+      block = section&.blocks&.detect { |b| b.respond_to?(:preferred_label) && b.preferred_label.to_s.casecmp('company').zero? }
+      return false unless block && block.links.none?
+
+      if store.customer_support_email.blank? && store.mail_from_address.present?
+        store.update_column(:customer_support_email, store.mail_from_address)
+      end
+
+      links = []
+      if store.customer_support_email.present? && store.formatted_url.present?
+        links << { label: 'Contact us', url: "#{store.formatted_url.chomp('/')}/contact" }
+      end
+      { 'Shipping' => :customer_shipping_policy, 'Returns' => :customer_returns_policy }.each do |label, name|
+        policy = store.public_send(name)
+        links << { label: label, linkable: policy } if policy&.persisted? && policy.body.present?
+      end
+      return false if links.empty?
+
+      links.each_with_index do |link, index|
+        Spree::PageLink.create!(link.merge(parent: block, position: index + 1))
+      end
+      true
+    end
+
+    def fill_newsletter!(store, theme)
+      section = newsletter(theme)
+      return false unless section
+
+      changed = false
+      section.blocks.each do |block|
+        case block.type
+        when 'Spree::PageBlocks::Heading'
+          changed |= replace_default_text(block, NEWSLETTER_DEFAULT_HEADING, 'Join our newsletter')
+        when 'Spree::PageBlocks::Text'
+          changed |= replace_default_text(block, NEWSLETTER_DEFAULT_TEXT,
+                                          "New arrivals and offers from #{store.name}, once a month.")
+        when 'Spree::PageBlocks::NewsletterForm'
+          if block.preferred_button_text.to_s.strip == NEWSLETTER_DEFAULT_BUTTON
+            block.update!(preferred_button_text: 'Subscribe')
+            changed = true
+          end
+        end
+      end
+      changed
+    end
+
+    def replace_default_text(block, default, text)
+      return false unless block.text.to_plain_text.to_s.squish == default
+
+      block.text = ERB::Util.html_escape(text)
+      block.save!
+      true
+    end
 
     def clean_items(store, theme, items)
       items.first(MAX_ITEMS * 2).filter_map do |item|

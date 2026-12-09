@@ -188,9 +188,15 @@ module Spree
       [first] + rest.first(3)
     end
 
-    # The category's own picture, or the photo of its newest product
+    # The category's own picture (square one first, as Spree's category tiles do), or the
+    # photo of its newest product
     def category_image(taxon)
-      return taxon.image if taxon.respond_to?(:image) && taxon.image.respond_to?(:attached?) && taxon.image.attached?
+      %i[square_image image].each do |name|
+        next unless taxon.respond_to?(name)
+
+        picture = taxon.public_send(name)
+        return picture if picture.respond_to?(:attached?) && picture.attached?
+      end
 
       home_products(1, taxon: taxon).first&.default_image
     rescue StandardError

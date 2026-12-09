@@ -754,3 +754,105 @@ body :focus-visible { outline: 3px solid var(--de-link) !important; outline-offs
   .tl-card-wish { top: 0.4rem; right: 0.4rem; }
   .tl-card-add { font-size: 0.88rem; padding: 0 0.5rem; }
 }
+
+/* Spacing between sections: two plain sections in a row share one gap, not two full paddings.
+   Sections with their own background (bands, steps, reviews, countdown, banner) keep theirs. */
+.tl-home > .tl-section:not(.tl-steps--numbered):not(.tl-reviews) + .tl-section:not(.tl-steps--numbered):not(.tl-reviews) {
+  padding-top: 0;
+}
+/* after the short intro (its own padding is small) the next section keeps a little top space */
+.tl-home > .tl-story--intro + .tl-section:not(.tl-steps--numbered):not(.tl-reviews) { padding-top: calc(var(--de-section) * 0.4); }
+
+/* ==========================================================================
+   Design system (version 6): one page width for every part of every page, one hero
+   pattern, one card, one button set, one dark footer. Comes last so it is the rule.
+
+     page      content 80rem wide, the same side space (--de-gutter) for the top bar,
+               header, home page sections, newsletter and footer, so their edges line up
+     buttons   48px tall everywhere (cards included), radius from the design, never pills
+     photos    product photos square on a neutral ground; category tiles their own photos
+     colour    the accent marks things (buttons, links, a line); it never fills a big area
+   ========================================================================== */
+
+/* One page width: Spree's container (header, newsletter, footer, product and cart pages)
+   takes the same width and side space as the home page sections */
+.page-container.page-container { max-width: var(--de-page); padding-left: var(--de-gutter); padding-right: var(--de-gutter); }
+
+/* Header: logo, menu and icons on one centre line, even menu spacing, 24px icons in 44px buttons */
+header.header-nav-centered .header-nav-container > .absolute { top: 0 !important; bottom: 0; align-items: center; }
+header.header-nav-centered .header-nav-container > .absolute > div,
+header.header-nav-centered .header-nav-container > .absolute .flex-wrap { height: 100%; align-items: center; }
+.section-header .header--nav-item { display: flex; align-items: center; }
+.section-header .menu-item, .header--nav-link { padding: 0.6rem 1rem !important; font-size: 1rem !important; font-weight: 500; line-height: 1.2; }
+.section-header .justify-end svg, .section-header #open-search svg { width: 24px; height: 24px; }
+.section-header #open-search { min-height: 2.75rem; gap: 0.5rem; }
+.section-header #open-search span { margin-left: 0 !important; }
+
+/* Hero (boxed): one fixed height, words bottom-left on a dark gradient, at most 3 lines of text */
+.tl-hero--boxed { padding-top: clamp(1rem, 2vw, 1.5rem); padding-bottom: 0; }
+.tl-hero--boxed .tl-hero-media { min-height: clamp(26rem, 40vw, 33rem); }
+.tl-hero--boxed .tl-hero-media::after { background: linear-gradient(90deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.48) 45%, rgba(0, 0, 0, 0.1) 100%); }
+.tl-hero--boxed .tl-hero-text { align-self: end; justify-self: start; text-align: left; align-items: flex-start; max-width: 42rem; padding: clamp(2rem, 4.5vw, 3.75rem); }
+.tl-hero--boxed .tl-hero-title { max-width: 16ch; text-align: left; }
+.tl-hero--boxed .tl-lede { margin: 1rem 0 0 !important; max-width: 34rem; font-size: 1.0625rem; line-height: 1.6; color: rgba(255, 255, 255, 0.92); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tl-hero--boxed .tl-actions { justify-content: flex-start; margin-top: 1.75rem; }
+.tl-hero--full_bleed .tl-lede { max-width: 34rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Buttons: one height and one shape everywhere */
+.tl-btn, .tl-card-add, .tl-banner--promo .tl-btn { min-height: var(--de-control); border-radius: var(--de-button-radius); }
+.tl-btn-line { border-width: 1.5px; }
+
+/* Product cards: square photos on a neutral ground, the same for every grid style */
+.tl-card-media, .tl-products--tall .tl-card-media { aspect-ratio: 1 / 1; background-color: var(--de-muted, #f4f4f4); background-image: none; }
+.tl-home .tl-card-title { font-size: 1.0625rem; line-height: 1.35; }
+.tl-card-meta { font-size: 0.78rem; letter-spacing: 0.06em; }
+.tl-card-price { font-size: 1.1875rem; margin-top: 0.4rem !important; }
+.tl-card-add { min-height: var(--de-control); font-size: 0.95rem; font-weight: 600; }
+.tl-products--compact .tl-card-add { min-height: 2.75rem; }
+
+/* Promo band: the photo sits inside the band, centred with the words, no overlap */
+.tl-banner--promo { margin-top: 0; overflow: hidden; }
+.tl-banner--promo .tl-banner-grid { padding-top: clamp(3rem, 6vw, 5rem); padding-bottom: clamp(3rem, 6vw, 5rem); align-items: center; gap: clamp(2rem, 5vw, 4.5rem); }
+.tl-banner--promo .tl-banner-photo { margin: 0; aspect-ratio: 4 / 3; outline: none; box-shadow: none; border-radius: var(--de-photo-radius); }
+.tl-banner--promo .tl-banner-text { padding: 0; }
+.tl-home > .tl-section + .tl-banner, .tl-home > .tl-banner + .tl-section { margin-top: 0; }
+
+/* Footer: the deep brand colour, the accent only as a line on top */
+#footer > div:first-child { border-top: 3px solid var(--de-accent); }
+#footer ul li a { display: inline-block; padding: 0.15rem 0; }
+
+/* Newsletter: the button fills the right end of the field */
+.section-newsletter form .relative > .absolute { top: 0 !important; bottom: 0; right: 0 !important; transform: none !important; display: flex; }
+.section-newsletter form .relative > .absolute input[type="submit"] { height: 100%; border-radius: 0 !important; }
+
+/* Footer: the logo lines up with the page edge, like every other part */
+@media (min-width: 768px) {
+  #footer .flex.justify-center.flex-grow { justify-content: flex-start; flex-grow: 0; min-width: 12rem; }
+}
+
+/* Small desktops (1024-1279px): the centred menu stays on one line */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  header.header-nav-centered .header-nav-container > .absolute { width: calc(100% - 24rem) !important; scrollbar-width: none; }
+  header.header-nav-centered .header-nav-container > .absolute .flex-wrap { flex-wrap: nowrap; }
+  .section-header .menu-item, .header--nav-link { padding: 0.6rem 0.55rem !important; font-size: 0.9375rem !important; white-space: nowrap; }
+  .section-header #open-search span { display: none !important; }
+}
+
+/* Tablet */
+@media (max-width: 1024px) {
+  .tl-banner--promo .tl-banner-photo { max-width: 40rem; }
+}
+/* Phone */
+@media (max-width: 640px) {
+  .tl-card-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.72rem; }
+  .tl-products--square .tl-card-body, .tl-products--compact .tl-card-body { padding: 0.75rem 0.75rem 0.85rem; }
+  .tl-home .tl-card-title { font-size: 0.95rem; }
+  .tl-card-price { font-size: 1.05rem; gap: 0.15rem 0.4rem; }
+  .tl-price-was { font-size: 0.85rem; }
+  .tl-card-add { font-size: 0.9rem; padding: 0 0.5rem; }
+  .tl-categories--mosaic .tl-cat-name { font-size: 0.78rem; padding: 0.45rem 0.7rem; letter-spacing: 0.04em; }
+  .tl-hero--boxed .tl-hero-media { min-height: 30rem; }
+  .tl-hero--boxed .tl-hero-media::after { background: linear-gradient(180deg, rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0.78) 100%); }
+  .tl-hero--boxed .tl-hero-text { padding: 1.5rem; }
+  .tl-hero--boxed .tl-actions .tl-btn { width: 100%; }
+}

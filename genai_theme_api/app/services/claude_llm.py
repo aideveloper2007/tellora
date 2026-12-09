@@ -1085,29 +1085,34 @@ Rules:
 - Realistic product names (no brand names you don't own, no trademarks)
 - Description: 2-3 friendly sentences a shopper would read
 - Price: realistic retail price in {currency}, as a number (no currency symbol)
-- Category: short category name (use 2-4 different categories across the products)
-- image_search: 2-4 word photo search term for this product
+- Category: short category name (use 3-5 different categories across the products)
+- Pick products that are easy to show in a photo on their own (a helmet, a jacket, a saddle), not tiny parts
+
+Photo words (we search a free stock photo site, so use plain everyday English):
+- image_search: 2-4 words describing a photo of exactly this kind of item, including what it is for,
+  for example "bicycle front light", "road cycling helmet", "bicycle crankset"
+- photo_must: 1-3 single lowercase words; the photo's tags must contain at least one of them
+  (the item itself, for example ["light", "lamp"] or ["helmet"] or ["crankset", "chainring"])
+- photo_avoid: 2-5 single lowercase words for photos that look similar but are wrong for this store
+  (for a bicycle light: ["motorcycle", "motorbike", "car", "scooter"])
+
+Also give one photo search for each category (a photo for the category tile on the home page):
+- categories: [{{"name": "...", "image_search": "2-4 words", "photo_must": ["..."], "photo_avoid": ["..."]}}]
 
 Return ONLY JSON in this shape, no markdown:
-{{"products": [{{"name": "...", "description": "...", "price": 19.99, "category": "...", "image_search": "..."}}]}}"""
+{{"subject": "one lowercase word for what the whole store is about, e.g. bicycle",
+  "products": [{{"name": "...", "description": "...", "price": 19.99, "category": "...", "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}],
+  "categories": [{{"name": "...", "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}]}}"""
 
-        response = self.client.messages.create(
-            model=self.model,
-            max_tokens=4000,
-            messages=[{"role": "user", "content": prompt}]
-        )
+        response = self._create_message(max_tokens=8000, messages=[{"role": "user", "content": prompt}])
 
-        text = _response_text(response).strip()
-        if text.startswith("```"):
-            text = text.split("```")[1]
-            if text.startswith("json"):
-                text = text[4:]
-            text = text.rsplit("```", 1)[0]
-        data = json.loads(text.strip())
+        data = self._parse_json(_response_text(response))
         raw_products = data.get("products", []) if isinstance(data, dict) else data
+        raw_categories = data.get("categories", []) if isinstance(data, dict) else []
+        subject = self._photo_word(data.get("subject")) if isinstance(data, dict) else ""
 
         products: List[Dict[str, Any]] = []
-        for item in raw_products[:count]:
+        for item in (raw_products or [])[:count]:
             if not isinstance(item, dict) or not item.get("name"):
                 continue
             try:
@@ -1122,13 +1127,19 @@ Return ONLY JSON in this shape, no markdown:
                 "price": price,
                 "category": str(item.get("category") or "General")[:100],
                 "image_search": str(item.get("image_search") or store_type)[:100],
-                "image_url": ""
+                "photo_must": self._photo_words(item.get("photo_must")),
+                "photo_avoid": self._photo_words(item.get("photo_avoid")),
+                "image_url": "",
+                "category_image_url": ""
             })
 
-        # One photo search per product (its own image_search words), so a grinder
-        # gets a grinder photo, not a random photo of the store type.
+        # One checked photo per product and one per category, never the same photo twice
         if products:
-            await self._attach_product_photos(products, store_type)
+            await self._attach_product_photos(products, store_type, subject, raw_categories)
+
+        for product in products:
+            product.pop("photo_must", None)
+            product.pop("photo_avoid", None)
 
         logger.info(f"Generated {len(products)} sample products for store type '{store_type}'")
         return products
@@ -1296,6 +1307,7 @@ Return ONLY this JSON, no markdown, no comments:
                     "user": hit.get("user", ""),
                     "page_url": hit.get("pageURL", ""),
                     "query": query,
+                    "tags": [t.strip().lower() for t in str(hit.get("tags", "")).split(",") if t.strip()],
                 }
                 for hit in hits
                 if hit.get("largeImageURL") or hit.get("webformatURL")
@@ -1303,7 +1315,7 @@ Return ONLY this JSON, no markdown, no comments:
 
         # No key visible here: use the existing Pixabay service with the same words
         if self.pixabay_service:
-            images = await self.pixabay_service.fetch_images(store_type=query, count=count)
+            images = await self.pixabay_service.fetch_images_by_search(search_term=query, count=count)
             return [
                 {
                     "id": image.get("id") or image.get("url"),
@@ -1311,6 +1323,7 @@ Return ONLY this JSON, no markdown, no comments:
                     "user": image.get("photographer") or image.get("user", ""),
                     "page_url": image.get("page_url", ""),
                     "query": query,
+                    "tags": [str(t).strip().lower() for t in (image.get("tags") or []) if str(t).strip()],
                 }
                 for image in (images or [])
                 if image.get("url")
@@ -1341,32 +1354,111 @@ Return ONLY this JSON, no markdown, no comments:
         with urllib.request.urlopen(request, timeout=20) as response:
             return json.loads(response.read().decode("utf-8"))
 
-    async def _attach_product_photos(self, products: List[Dict[str, Any]], store_type: str) -> None:
-        """Give each product a photo found with its own image_search words."""
-        async def search(product):
-            try:
-                return await self.search_photos(product.get("image_search") or store_type, count=5, orientation="all")
-            except Exception as e:
-                logger.warning(f"Photo search failed for '{product.get('name')}': {e}")
-                return []
+    # Photos that look alike but never belong in a shop of this kind of thing are refused
+    # on top of the words Claude gives for each product
+    PHOTO_ALWAYS_AVOID = ("illustration", "drawing", "cartoon", "logo", "text", "font", "sign", "map")
 
-        results = await asyncio.gather(*(search(p) for p in products))
-        used_ids = set()
-        for product, photos in zip(products, results):
-            pick = next((p for p in photos if p.get("id") not in used_ids), None) or (photos[0] if photos else None)
+    @staticmethod
+    def _photo_word(value: Any) -> str:
+        word = str(value or "").strip().lower()
+        return word if word.replace("-", "").isalpha() and len(word) <= 30 else ""
+
+    @classmethod
+    def _photo_words(cls, values: Any) -> List[str]:
+        if isinstance(values, str):
+            values = values.replace(",", " ").split()
+        words = [cls._photo_word(v) for v in (values or []) if not isinstance(v, (dict, list))]
+        return list(dict.fromkeys(w for w in words if w))[:5]
+
+    @staticmethod
+    def _tag_words(photo: Dict[str, Any]) -> set:
+        words = set()
+        for tag in photo.get("tags") or []:
+            words.add(tag)
+            words.update(tag.split())
+        return words
+
+    def _photo_fits(self, photo: Dict[str, Any], must: List[str], avoid: List[str], subject: str = "") -> bool:
+        """True when the photo's tags name the item (or, with no item words, the store's
+        subject) and nothing it must not show."""
+        tags = self._tag_words(photo)
+        if not tags:
+            return False
+        if any(word in tags for word in list(avoid) + list(self.PHOTO_ALWAYS_AVOID)):
+            return False
+        wanted = must or ([subject] if subject else [])
+        if not wanted:
+            return True
+        # "lights" or "helmets" in the tags count for "light" or "helmet"
+        return any(word in tags or f"{word}s" in tags or (word.endswith("s") and word[:-1] in tags) for word in wanted)
+
+    async def _checked_photo(self, query: str, must: List[str], avoid: List[str], subject: str,
+                             used_ids: set, orientation: str = "all") -> Optional[Dict[str, Any]]:
+        """The first unused photo for the query whose tags fit. Tries the full words, then
+        the item word with the store subject ("bicycle light"), then the item word alone."""
+        attempts = [query]
+        if must:
+            attempts.append(f"{subject} {must[0]}".strip())
+            attempts.append(must[0])
+        seen = set()
+        for attempt in attempts:
+            attempt = " ".join(str(attempt or "").split())
+            if not attempt or attempt in seen:
+                continue
+            seen.add(attempt)
+            try:
+                photos = await self._pixabay_search(attempt, 20, orientation)
+            except Exception as e:
+                logger.warning(f"Photo search failed for '{attempt}': {e}")
+                photos = []
+            for photo in photos:
+                if photo.get("id") in used_ids or not photo.get("url"):
+                    continue
+                if self._photo_fits(photo, must, avoid, subject):
+                    return photo
+        return None
+
+    async def _attach_product_photos(self, products: List[Dict[str, Any]], store_type: str,
+                                     subject: str = "", categories: Optional[List[Any]] = None) -> None:
+        """Give each product a photo of exactly that kind of item (checked by its tags), and each
+        category its own photo for the home page tile. No photo is used twice. A product whose
+        photo cannot be checked gets none: no photo is better than a wrong one."""
+        used_ids: set = set()
+        for product in products:
+            pick = await self._checked_photo(product.get("image_search") or store_type,
+                                             product.get("photo_must") or [], product.get("photo_avoid") or [],
+                                             subject, used_ids)
             if pick:
                 used_ids.add(pick.get("id"))
                 product["image_url"] = pick.get("url", "")
+            else:
+                logger.info(f"No fitting photo for '{product.get('name')}'")
 
-        missing = [p for p in products if not p.get("image_url")]
-        if missing:
-            try:
-                fallback = await self.search_photos(store_type, count=len(missing) + 3)
-                spare = [p for p in fallback if p.get("id") not in used_ids]
-                for product, photo in zip(missing, spare):
-                    product["image_url"] = photo.get("url", "")
-            except Exception as e:
-                logger.warning(f"Fallback product photos failed: {e}")
+        wanted = {}
+        for entry in categories or []:
+            if isinstance(entry, dict) and str(entry.get("name") or "").strip():
+                wanted[str(entry["name"]).strip().lower()] = entry
+        category_photos: Dict[str, str] = {}
+        for name in dict.fromkeys(str(p.get("category") or "").strip() for p in products):
+            if not name:
+                continue
+            entry = wanted.get(name.lower(), {})
+            query = str(entry.get("image_search") or f"{subject} {name}").strip()
+            must = self._photo_words(entry.get("photo_must"))
+            avoid = self._photo_words(entry.get("photo_avoid"))
+            # with no words from Claude, the category's own name must be in the tags
+            if not must:
+                must = self._photo_words(name.lower().split())[:2]
+            if not avoid:
+                avoid = sorted({w for p in products if p.get("category") == name for w in (p.get("photo_avoid") or [])})[:5]
+            pick = await self._checked_photo(query, must, avoid, subject, used_ids)
+            if pick:
+                used_ids.add(pick.get("id"))
+                category_photos[name] = pick.get("url", "")
+            else:
+                logger.info(f"No fitting photo for category '{name}'")
+        for product in products:
+            product["category_image_url"] = category_photos.get(str(product.get("category") or "").strip(), "")
 
     def _create_message(self, **kwargs):
         """messages.create with the primary model, then the fallback models."""

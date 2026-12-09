@@ -65,7 +65,7 @@ class StyleFamily
 
   # The engine stylesheet every store with a design of its own uses (bump after changing it)
   ENGINE_CSS = '/design_engine/engine.css'
-  ENGINE_CSS_VERSION = 5
+  ENGINE_CSS_VERSION = 6
   # Extra home page sections (slider, video, shop the look, brands, countdown): every store
   SECTIONS_CSS = '/design_engine/sections.css'
   SECTIONS_CSS_VERSION = 2
@@ -248,9 +248,9 @@ class StyleFamily
       }
       header_key = areas.key?(tokens['header'].to_s) ? tokens['header'].to_s : 'page'
       footer_key = areas.key?(tokens['footer'].to_s) ? tokens['footer'].to_s : 'band'
-      # A footer filled with a strong dark accent (hot pink, red, royal blue) dominates the page:
-      # only light accents (neon yellow, lime) fill it; the others use the deep brand colour
-      footer_key = 'brand' if footer_key == 'accent' && DesignEngine::Palette.luminance(c['accent']) < 0.45
+      # A footer filled with the accent colour (cyan, hot pink, lime) dominates the page: the
+      # footer always takes the deep brand colour, the accent only marks it (top line, links)
+      footer_key = 'brand' if footer_key == 'accent'
       top_key = areas.key?(tokens['top'].to_s) ? tokens['top'].to_s : 'band'
       header, footer, top = areas.values_at(header_key, footer_key, top_key)
       heading = %w[plain bar caps].include?(tokens['heading'].to_s) ? tokens['heading'].to_s : 'plain'
