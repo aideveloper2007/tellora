@@ -30,6 +30,26 @@ class StoreNavigation
       theme&.layout_sections&.find_by(type: 'Spree::PageSections::Header')
     end
 
+    # Spree's own header layouts:
+    #   logo-centered  store name / logo on top in the middle, menu below
+    #   nav-centered   logo on the left, menu in the middle, icons on the right (one row)
+    #   left           logo on the left, menu right after it
+    HEADER_LAYOUTS = %w[logo-centered nav-centered left].freeze
+
+    def header_layout(theme)
+      header(theme)&.preferred_layout.to_s.presence || 'logo-centered'
+    end
+
+    # Returns true when the layout changed
+    def set_header_layout!(theme, layout)
+      layout = layout.to_s
+      section = header(theme)
+      return false unless section && HEADER_LAYOUTS.include?(layout) && section.preferred_layout.to_s != layout
+
+      section.update!(preferred_layout: layout)
+      true
+    end
+
     def announcement_section(theme)
       theme&.layout_sections&.find_by(type: 'Spree::PageSections::AnnouncementBar')
     end
@@ -141,6 +161,7 @@ class StoreNavigation
       end
       text = announcement(from_theme)
       set_announcement!(to_theme, text) if announcement_section(from_theme)
+      set_header_layout!(to_theme, header_layout(from_theme))
       mark_customised!(to_theme) if customised?(from_theme)
     rescue StandardError => e
       Rails.logger.warn("[StoreNavigation] menu not copied: #{e.class} - #{e.message}")

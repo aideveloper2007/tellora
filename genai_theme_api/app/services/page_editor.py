@@ -70,6 +70,11 @@ The header menu now (label | kind | target), top to bottom:
 The top bar (a thin line of text above the header) now says:
 \"\"\"{announcement}\"\"\"
 
+The header layout now: {header_layout}
+  (logo-centered = store name / logo on top in the middle with the menu below;
+   nav-centered = logo on the left, menu in the middle, icons on the right, one row;
+   left = logo on the left with the menu right after it)
+
 Today is {today}.
 
 The owner asks:
@@ -112,6 +117,10 @@ Rules:
 - Top bar: only when the owner asks. "announcement" = the new words (short, max 140 characters,
   the owner's language), or "" to hide the bar. Leave it null when it is not changed. Never
   promise offers, prices or delivery times the owner did not write.
+- Header layout: only when the owner asks where the logo / store name / menu should sit
+  ("logo on the left", "name in the middle", "menu next to the logo"). "header_layout" =
+  "logo-centered", "nav-centered" or "left" (for "logo on the left" use "nav-centered"
+  unless they want the menu on the left too). Leave it null when it is not changed.
 - reply: one or two friendly sentences to the owner saying exactly what you changed
   (or why not), in the owner's language. No markdown.
 
@@ -122,6 +131,7 @@ Answer with JSON only:
   "design_request": "",
   "menu": null,
   "announcement": null,
+  "header_layout": null,
   "reply": ""}}
 """
 
@@ -134,7 +144,7 @@ def _compact(value: Any, limit: int) -> str:
 def edit_page(request: str, store_name: str, description: str, sections: List[Dict[str, Any]],
               texts: Dict[str, Any], categories: List[Dict[str, str]], product_count: int,
               menu: List[Dict[str, Any]] = None, menu_editable: bool = True,
-              announcement: str = "") -> Dict[str, Any]:
+              announcement: str = "", header_layout: str = "logo-centered") -> Dict[str, Any]:
     """Ask Claude for the change. Returns the parsed JSON answer (checked again in Rails)."""
     llm = get_claude_llm()
     menu_lines = "\n".join(
@@ -157,6 +167,7 @@ def edit_page(request: str, store_name: str, description: str, sections: List[Di
         menu_note=menu_note,
         announcement=(announcement or "(hidden)")[:300],
         today=date.today().isoformat(),
+        header_layout=header_layout or "logo-centered",
         request=(request or "")[:500],
     )
     message = llm._create_message(max_tokens=4000,

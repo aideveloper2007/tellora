@@ -3,7 +3,8 @@
 # Changes to the home page asked for in the builder chat: add, remove, move or change
 # sections, and the words of the existing sections ("add a categories section",
 # "show 16 products", "change the headline to ..."), plus the header menu and the top bar
-# ("add Dresses to the menu", "remove Blog", "change the top bar to ...", "hide the top bar").
+# ("add Dresses to the menu", "remove Blog", "change the top bar to ...", "hide the top bar"),
+# and where the logo sits in the header ("put the logo on the left").
 #
 # The GenAI Theme API (POST /api/v1/page-edit) reads the request and the current page
 # and answers with one of:
@@ -40,7 +41,8 @@ class PageEditor
     return { kind: 'unsupported', reply: reply.presence || 'That is not something the page can do yet.', changed: false } if kind == 'unsupported'
 
     changed = apply_layout(answer['sections'], feedback, sections) | apply_texts(answer['texts'], plan) |
-              apply_menu(answer['menu']) | apply_announcement(answer['announcement'])
+              apply_menu(answer['menu']) | apply_announcement(answer['announcement']) |
+              apply_header_layout(answer['header_layout'])
     @store.touch if changed
     {
       kind: kind,
@@ -68,7 +70,8 @@ class PageEditor
         product_count: product_count,
         menu: StoreNavigation.menu(@theme),
         menu_editable: !StoreNavigation.blocks_menu?(@theme),
-        announcement: StoreNavigation.announcement(@theme)
+        announcement: StoreNavigation.announcement(@theme),
+        header_layout: StoreNavigation.header_layout(@theme)
       }.to_json,
       headers: { 'Content-Type' => 'application/json' },
       timeout: REQUEST_TIMEOUT
@@ -121,6 +124,13 @@ class PageEditor
     return false if text.nil?
 
     StoreNavigation.set_announcement!(@theme, text.to_s)
+  end
+
+  # Where the logo / store name sits in the header (StoreNavigation::HEADER_LAYOUTS), or nil
+  def apply_header_layout(layout)
+    return false if layout.blank?
+
+    StoreNavigation.set_header_layout!(@theme, layout)
   end
 
   def product_count
