@@ -3,7 +3,10 @@
     Spree's layout adds the announcement bar, header, newsletter and footer around it.
     The look comes from the store's own design (public/design_engine/engine.css, with each
     section in the variant its design chose), or from the style family stylesheet
-    (public/families) for older stores without a design of their own. %>
+    (public/families) for older stores without a design of their own.
+    Stores in a hand-made theme (config/design_engine/themes.yml) have their sections in the
+    variant 'pro' (the same section files) and the classes tl-pro tl-theme-<theme> here, so
+    pro.css and the theme's stylesheet also style any other section the owner adds. %>
 <% plan = @page_plan %>
 <% @plan_images ||= {} %>
 <% design = @design_override || (DesignEngine::Spec.for(current_genai_theme) rescue nil) %>
@@ -16,12 +19,13 @@
      out[type] ||= variant if DesignEngine::Recipes::VARIANTS.fetch(type, []).include?(variant)
    end %>
 <% variants['collection'] ||= variants['products'] %>
-<div class="tl-home <%= design ? 'tl-design' : "tl-family-#{@style_family.to_s.dasherize}" %>">
+<% theme = design.is_a?(Hash) ? DesignEngine::Themes.find(design['personality']) : nil %>
+<div class="tl-home <%= design ? 'tl-design' : "tl-family-#{@style_family.to_s.dasherize}" %><%= " tl-pro tl-theme-#{theme['key']}" if theme %>">
   <% @sections.each_with_index do |section, index| %>
     <% data = @section_data[index] || {} %>
     <% type = section['type'] %>
     <% if type == 'hero' %>
-      <%= render 'storefront_sections/hero', hero: plan['hero'], image: @plan_images['hero'], variant: variants['hero'] %>
+      <%= render 'storefront_sections/hero', hero: plan['hero'], image: @plan_images['hero'], variant: variants['hero'], offers: data[:offers] || [] %>
     <% elsif type == 'promises' %>
       <%= render 'storefront_sections/promise', promises: plan['promises'], variant: variants['promises'] %>
     <% elsif type == 'products' %>

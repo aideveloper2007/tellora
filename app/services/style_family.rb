@@ -69,6 +69,11 @@ class StyleFamily
   # Extra home page sections (slider, video, shop the look, brands, countdown): every store
   SECTIONS_CSS = '/design_engine/sections.css'
   SECTIONS_CSS_VERSION = 2
+  # Hand-made themes (config/design_engine/themes.yml): the shared look of the 'pro'
+  # sections, header and footer (pro.css), then the theme's own details (presets/<name>.css)
+  PRO_CSS = '/design_engine/pro.css'
+  PRESET_CSS = '/design_engine/presets/%s.css'
+  PRO_CSS_VERSION = 1
 
   DEFAULT = 'warm_artisan'
 
@@ -196,11 +201,16 @@ class StyleFamily
       spree_variables.each { |var, value| rules << "#{var}: #{value} !important;" }
       r, g, b = rgb(vars['--de-accent'])
       rules << "--button-rgb: #{r}, #{g}, #{b} !important;"
-      [
+      lines = [
         %(<link rel="stylesheet" href="#{DesignEngine::Typography.fonts_url(font)}">),
-        %(<link rel="stylesheet" href="#{ENGINE_CSS}?v=#{ENGINE_CSS_VERSION}">),
-        "<style>:root { #{rules.join(' ')} }</style>"
+        %(<link rel="stylesheet" href="#{ENGINE_CSS}?v=#{ENGINE_CSS_VERSION}">)
       ]
+      if (theme = DesignEngine::Themes.find(design['personality']))
+        lines << %(<link rel="stylesheet" href="#{PRO_CSS}?v=#{PRO_CSS_VERSION}">)
+        lines << %(<link rel="stylesheet" href="#{format(PRESET_CSS, theme['stylesheet'])}?v=#{PRO_CSS_VERSION}">)
+      end
+      lines << "<style>:root { #{rules.join(' ')} }</style>"
+      lines
     rescue StandardError => e
       Rails.logger.warn("[StyleFamily] design not used: #{e.class} - #{e.message}")
       []

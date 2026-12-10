@@ -1,5 +1,37 @@
 <%# The store's categories as picture tiles. locals: dom_id, section, categories [{ taxon:, image: }],
-    variant (optional: tiles | strip | mosaic, from the store's design) %>
+    variant (optional: tiles | strip | mosaic, from the store's design)
+
+    variant 'pro' (the hand-made themes, config/design_engine/themes.yml; look in
+    public/design_engine/pro.css and the theme's own presets/<theme>.css): categories: white tiles with the category photo on a grey ground, the
+    name in condensed capitals and the number of products.
+    categories carry count: in pro %>
+<% if local_assigns[:variant] == 'pro' %>
+<% if categories.any? %>
+<section class="pro-sec" id="<%= dom_id %>" aria-labelledby="<%= dom_id %>-title">
+  <div class="tl-wrap">
+    <div class="pro-head">
+      <div>
+        <h2 class="pro-h2" id="<%= dom_id %>-title"><%= section['title'].presence || Spree.t(:shop_by_category, default: 'Shop by category') %></h2>
+        <% if section['subtitle'].present? %><p><%= section['subtitle'] %></p><% end %>
+      </div>
+      <a class="pro-more" href="<%= spree.products_path %>"><%= Spree.t(:view_all, default: 'View all') %> <%= tl_icon('arrow') %></a>
+    </div>
+    <ul class="pro-cats pro-cats--<%= [categories.size, 6].min %>">
+      <% categories.each do |entry| %>
+        <% taxon = entry[:taxon] %>
+        <li>
+          <a class="pro-cat" href="<%= (spree.nested_taxons_path(taxon.permalink) rescue "/t/#{taxon.permalink}") %>">
+            <%= render 'storefront_sections/photo', image: entry[:image], width: 480, height: 480, alt: '', label: taxon.name, klass: 'pro-cat-photo' %>
+            <strong><%= taxon.name %></strong>
+            <% if entry[:count].to_i.positive? %><small><%= pluralize(entry[:count], Spree.t(:product, default: "product").downcase) %></small><% end %>
+          </a>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+</section>
+<% end %>
+<% else %>
 <% if categories.any? %>
 <section class="tl-section tl-categories tl-categories--<%= local_assigns[:variant].presence || 'tiles' %>" aria-labelledby="<%= dom_id %>-title">
   <div class="tl-wrap">
@@ -9,7 +41,7 @@
         <% if section['subtitle'].present? %><p><%= section['subtitle'] %></p><% end %>
       </div>
     </div>
-    <ul class="tl-cat-grid">
+    <ul class="tl-cat-grid tl-count-<%= [categories.size, 6].min %>">
       <% categories.each do |category| %>
         <% taxon = category[:taxon] %>
         <% link = (spree.nested_taxons_path(taxon.permalink) rescue "/t/#{taxon.permalink}") %>
@@ -23,4 +55,5 @@
     </ul>
   </div>
 </section>
+<% end %>
 <% end %>

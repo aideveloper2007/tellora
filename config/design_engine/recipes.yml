@@ -239,6 +239,28 @@ health:
   products: 8
   photo_words: [wellness, healthy lifestyle]
 
+tools:
+  name: Tools & hardware
+  keywords: [tools, tool, power tools, hand tools, hardware, drill, drills, drill bits, drill bit, grinder, grinders, angle grinder, saw, saws, circular saw, jigsaw, sander, impact driver, screwdriver, spanner, wrench, hammer, pliers, toolbox, tool kit, workshop, construction, industrial, fasteners, screws, bolts, welding, safety gear, power tool, werkzeug]
+  tones: [light]
+  accents: ['#ffc414', '#f26b1d', '#d92d20', '#ffb400']
+  fonts: [barlowcond_inter, oswald_inter, archivo_archivo, barlow_barlow]
+  shapes: [soft, sharp]
+  densities: [regular, compact]
+  photos: { ratios: ['1/1'], frames: [plain] }
+  layouts:
+    - [hero, promises, categories, products, banner, steps]
+    - [hero, categories, products, promises, banner]
+  variants:
+    hero: [split, boxed]
+    promises: [strip, icons]
+    products: [square, compact]
+    categories: [tiles, strip]
+    banner: [split, promo]
+    steps: [cards, numbered]
+  products: 10
+  photo_words: [tools, workshop]
+
 electronics:
   name: Electronics & gadgets
   keywords: [electronics, laptop, laptops, computer, pc, phone, phones, mobile, smartphone, gadgets, headphones, earbuds, camera, tablet, gaming, console, accessories tech, elektronik]

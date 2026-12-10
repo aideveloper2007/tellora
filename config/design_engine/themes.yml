@@ -1,0 +1,48 @@
+# Hand-made themes: one block per theme, like a Shopify theme preset. A theme is settings
+# only: every section is a normal section file (app/views/storefront_sections) in the
+# variant 'pro'; the look comes from public/design_engine/pro.css (shared by all themes)
+# and presets/<stylesheet>.css (this theme's own details).
+#
+#   name        shown to the owner in "Choose your design"
+#   fits        kinds of store (keys of recipes.yml) that get this theme first
+#   colours     [deep (header, footer, bands), accent (buttons, tags), page]; the first is
+#               the theme's own, the others are offered when the owner asks for other colours
+#   fonts       pairing keys (DesignEngine::Typography)
+#   shape, density, tone, photo_ratio, photo_frame   design tokens (see recipes.yml)
+#   areas       colour of header, footer, top bar; heading style
+#   header      search_bar (logo, wide search, icons, category bar) | spree (Spree's header)
+#   footer      pro (dark footer with contact and link columns) | spree
+#   stylesheet  presets/<stylesheet>.css
+#   home        the home page: [section type, variant] in order; the owner can change it
+#               later from the chat
+#   products    how many products the home page grid shows
+#
+# A new theme = a new block here + one stylesheet in public/design_engine/presets.
+# Approve every theme from screenshots before it is added.
+
+tools:
+  name: Tools pro
+  fits: [tools]
+  colours:
+    - ['#15171a', '#ffc414', '#f4f4f2']
+    - ['#1c1f24', '#f26b1d', '#f4f4f2']
+    - ['#22262b', '#d92d20', '#f5f5f4']
+    - ['#0f2a44', '#ffb400', '#f3f5f7']
+  fonts: [barlowcond_inter]
+  shape: soft
+  density: regular
+  tone: light
+  photo_ratio: '1/1'
+  photo_frame: plain
+  areas: { header: brand, footer: brand, top: brand, heading: bar }
+  header: search_bar
+  footer: pro
+  stylesheet: tools
+  home:
+    - [hero, pro]
+    - [promises, pro]
+    - [categories, pro]
+    - [products, pro]
+    - [banner, pro]
+    - [steps, pro]
+  products: 10

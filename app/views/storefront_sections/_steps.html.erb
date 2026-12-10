@@ -1,4 +1,27 @@
-<%# A short numbered sequence (how it is made, how ordering works). locals: steps, variant (optional: numbered | cards, from the store's design) %>
+<%# A short numbered sequence (how it is made, how ordering works). locals: steps, variant (optional: numbered | cards, from the store's design)
+
+    variant 'pro' (the hand-made themes, config/design_engine/themes.yml; look in
+    public/design_engine/pro.css and the theme's own presets/<theme>.css): help band: a band in the accent colour with the steps' title, the steps
+    as check items, and a button to the store's contact page.
+    locals: steps (page plan words: title, items [{ title, text }]) %>
+<% if local_assigns[:variant] == 'pro' %>
+<% items = Array(steps && steps['items']).select { |i| i.is_a?(Hash) && i['title'].present? }.first(4) %>
+<% if items.any? %>
+<section class="pro-sec" aria-labelledby="pro-steps-title">
+  <div class="tl-wrap">
+    <div class="pro-help">
+      <h2 class="pro-h2" id="pro-steps-title"><%= steps['title'] %></h2>
+      <ul class="pro-help-list">
+        <% items.each do |item| %>
+          <li><%= tl_icon('check') %><span><strong><%= item['title'] %></strong><% if item['text'].present? %> <%= item['text'] %><% end %></span></li>
+        <% end %>
+      </ul>
+      <a class="pro-btn pro-btn-dark" href="<%= (spree.contact_path rescue '/contact') %>"><%= Spree.t(:contact_us, default: 'Contact us') %></a>
+    </div>
+  </div>
+</section>
+<% end %>
+<% else %>
 <section class="tl-section tl-steps tl-steps--<%= local_assigns[:variant].presence || 'numbered' %>" aria-labelledby="tl-steps-title">
   <div class="tl-wrap">
     <div class="tl-head"><h2 id="tl-steps-title"><%= steps['title'] %></h2></div>
@@ -9,3 +32,4 @@
     </ol>
   </div>
 </section>
+<% end %>

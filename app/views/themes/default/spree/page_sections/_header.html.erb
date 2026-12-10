@@ -1,0 +1,203 @@
+<%# Spree 5.1.0's header (spree_storefront: themes/default/spree/page_sections/_header.html.erb),
+    unchanged for every store, plus the hand-made themes' search-bar header for stores whose
+    theme asks for it (config/design_engine/themes.yml, header: search_bar): logo on the left, a wide search bar in the middle (Spree's
+    own search page, with its suggestions), account, wishlist and cart on the right, and below
+    a second bar with "All categories" and the store's menu. Same Spree parts (menu, cart and
+    account panes, mobile menu), only arranged and styled differently (public/design_engine/pro.css). %>
+<% tl_design = @design_override || (DesignEngine::Spec.for(current_theme) rescue nil) %>
+<% pro = DesignEngine::Themes.header_for(tl_design) == 'search_bar' rescue false %>
+<% search_icon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'.html_safe %>
+<% layout = pro ? 'left' : section.preferred_layout %>
+<header
+  class='sticky has-[.currency-and-locale-modal:not(.hidden)]:relative top-0 z-50 has-[.currency-and-locale-modal:not(.hidden)]:z-[unset] header-<%= layout %><%= ' pro-header' if pro %>'
+  data-controller='header toggle-menu slideover <%= "slideover-account" if show_account_pane? %>'
+  data-toggle-menu-class='hamburger-visible'
+  data-slideover-invisible-class='translate-x-full,opacity-0'
+  data-slideover-visible-class='translate-x-0,opacity-100'
+  data-slideover-active-target='#slideover-cart'
+  data-slideover-account-invisible-class='translate-x-full,opacity-0'
+  data-slideover-account-visible-class='translate-x-0,opacity-100'
+  data-slideover-account-active-target='#slideover-account'
+>
+  <nav
+    aria-label='Top'
+    style="<%= section_styles(section) %>"
+    class="transition-transform duration-300 relative">
+    <div class='page-container'>
+      <div class='flex items-center<%= " lg:items-end" if layout == "logo-centered" %> <%= " lg:items-center" unless layout == "logo-centered" %> justify-between '>
+        <% unless layout == 'logo-centered' %>
+          <div class='hidden lg:flex' id='header-logo'>
+            <%= render 'spree/shared/logo', logo: section.logo, height: section.preferred_desktop_logo_height %>
+          </div>
+        <% end %>
+
+        <div class='flex -order-1 flex-1 <%= " lg:flex-none lg:order-1 z-10 lg:mr-8" unless layout == "logo-centered" %>'>
+          <!-- Mobile menu toggle, controls the 'mobileMenuOpen' state. -->
+          <button
+            type='button'
+            data-action='click->toggle-menu#toggle touch->toggle-menu#toggle'
+            class='lg:hidden relative w-6'
+            data-toggle-menu-target='button'
+          >
+            <span class='sr-only'><%= Spree.t(:toggle_menu) %></span>
+            <div
+              class='absolute top-0'
+            >
+              <%= render 'spree/shared/icons/menu', color: section.preferred_text_color %>
+            </div>
+            <div
+              class='absolute top-0 opacity-0'
+            >
+              <%= render 'spree/shared/icons/close', color: section.preferred_text_color %>
+            </div>
+          </button>
+
+          <!-- Search button -->
+          <div class='<%= "lg:relative" unless layout == "logo-centered" %> flex'>
+            <button
+              class='ml-4 lg:ml-0 flex items-center'
+              id='open-search'
+              data-action='click->toggle-menu#hide touch->toggle-menu#hide'
+            >
+              <%= render 'spree/shared/icons/search', color: section.preferred_text_color %>
+              <span class='hidden lg:block ml-2 text-sm !leading-6 uppercase'><%= Spree.t(:search) %></span>
+            </button>
+          </div>
+        </div>
+
+        <div class='flex items-center flex-col<%= " lg:flex-1" unless layout == "logo-centered" %> header-nav-container'>
+          <!-- Logo -->
+          <div class='<%= "flex lg:pb-4" if layout == "logo-centered" %><%= "lg:hidden" unless layout == "logo-centered" %>' id='header-logo'>
+            <%= render 'spree/shared/logo', logo: section.logo, height: section.preferred_desktop_logo_height %>
+          </div>
+
+          <% if pro %>
+            <!-- Search-bar header: wide search bar (the menu is in the bar below) -->
+            <%= form_with url: spree.search_path, method: :get, local: true, class: 'pro-search hidden lg:flex', html: { role: 'search' } do %>
+              <%= text_field_tag :q, params[:q], placeholder: Spree.t(:search_products, default: 'Search products, brands and more'), 'aria-label': Spree.t(:search, default: 'Search') %>
+              <%= button_tag search_icon, type: 'submit', 'aria-label': Spree.t(:search, default: 'Search') %>
+            <% end %>
+          <% else %>
+          <!-- Desktop Menu -->
+          <% if layout == 'nav-centered' %>
+            <div
+              class='hidden lg:flex absolute top-px left-1/2 -translate-x-1/2 justify-center w-[calc(100%-29rem)] overflow-auto'
+            >
+          <% end %>
+          <div class='hidden lg:flex<%= " w-full px-12" if layout == "left" %>'>
+            <div class='flex flex-wrap justify-center h-full mx-4'>
+              <%= render 'spree/page_sections/nav/desktop', section: section %>
+            </div>
+          </div>
+          <% end %>
+        </div>
+        <% if layout == 'nav-centered' && !pro %></div><% end %>
+        <div
+          class='flex items-center gap-4 flex-1 justify-end<%= " lg:flex-none order-2" unless layout == "logo-centered" %>'
+        >
+          <% if should_render_currency_dropdown? || should_render_locale_dropdown? %>
+            <div
+            data-controller="modal"
+            data-modal-allow-background-close="true"
+            data-modal-
+            class="hidden lg:flex"
+            data-modal-backdrop-color-value="rgba(0,0,0,0.32)">
+              <%= button_tag class: 'flex gap-2 items-center', data: {action: 'modal#open'} do %>
+                <% if should_render_currency_dropdown? %>
+                  <span>
+                    <%= "#{current_currency} (#{currency_money(current_currency).symbol})" %>
+                  </span>
+                <% end %>
+                <% if should_render_locale_dropdown? %>
+                  <span class="uppercase <%= should_render_currency_dropdown?.presence && "border-l pl-2" %> flex items-center gap-1">
+                    <% country_code = current_locale.to_s.split("-").last %>
+                    <%= svg_country_icon(country_code) %>
+                    <span ><%= country_code %></span>
+                  </span>
+                <% end %>
+              <% end %>
+              <%= turbo_frame_tag :settings_modal, src: spree.settings_path, loading: :eager  %>
+            </div>
+          <% end %>
+
+          <!-- Desktop Account -->
+          <div class='hidden lg:flex'>
+            <% if show_account_pane? %>
+              <button
+                data-action='click->slideover-account#toggle click@window->slideover-account#hide click->toggle-menu#hide touch->toggle-menu#hide'
+              >
+                <%= render 'spree/shared/icons/account', color: section.preferred_text_color, section: section %>
+              </button>
+            <% else %>
+              <%= link_to spree.account_path do %>
+                <%= render 'spree/shared/icons/account', color: section.preferred_text_color, section: section %>
+              <% end %>
+            <% end %>
+          </div>
+
+          <% if show_account_pane? %>
+            <%= form_with url: spree.account_wishlist_path, method: :get, data: { turbo_stream: true } do %>
+              <button
+                type="submit"
+                id="wishlist-icon"
+                class="flex items-end">
+                <%= render 'spree/shared/wishlist_icon', wishlist: current_wishlist, background_color: section.preferred_background_color %>
+              </button>
+            <% end %>
+          <% else %>
+            <%= link_to spree.account_wishlist_path, id: "wishlist-icon" do %>
+              <%= render 'spree/shared/wishlist_icon', background_color: section.preferred_background_color %>
+            <% end %>
+          <% end %>
+
+          <!-- Cart -->
+          <div
+            data-action='click->toggle-menu#hide touch->toggle-menu#hide'
+          >
+            <%= render 'spree/shared/cart_icon' %>
+          </div>
+        </div>
+      </div>
+    </div>
+    <% if pro %>
+      <!-- Search-bar header: search on phones, and the menu bar on computers -->
+      <div class='pro-msearch lg:hidden'>
+        <%= form_with url: spree.search_path, method: :get, local: true, class: 'pro-search', html: { role: 'search' } do %>
+          <%= text_field_tag :q, params[:q], placeholder: Spree.t(:search_products, default: 'Search products, brands and more'), 'aria-label': Spree.t(:search, default: 'Search') %>
+          <%= button_tag search_icon, type: 'submit', 'aria-label': Spree.t(:search, default: 'Search') %>
+        <% end %>
+      </div>
+      <div class='pro-nav hidden lg:block'>
+        <div class='page-container pro-nav-row'>
+          <%= link_to spree.products_path, class: 'pro-nav-all' do %>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+            <span><%= Spree.t(:all_categories, default: 'All categories') %></span>
+          <% end %>
+          <div class='pro-nav-links'>
+            <%= render 'spree/page_sections/nav/desktop', section: section %>
+          </div>
+        </div>
+      </div>
+    <% end %>
+    <div
+      class='hide-on-load h-0 opacity-0 pointer-events-none'
+      data-toggle-menu-target='toggleable'
+      role='dialog'
+      aria-modal='true'
+    >
+      <div
+        class='flex justify-between flex-col lg:hidden w-full transition-transform translate-x-[-50%] has-[.currency-and-locale-modal:not(.hidden)]:transform-none body header--mobile-menu'
+        data-toggle-menu-target='content'
+        style='background-color: <%= section.preferred_background_color %>; height: calc(100dvh - 38px);'
+        >
+        <%= render 'spree/page_sections/nav/mobile', section: section %>
+      </div>
+    </div>
+  </nav>
+  <%= render 'spree/shared/cart_pane', section: section %>
+  <% if show_account_pane? %>
+    <%= render 'spree/shared/account_pane', section: section %>
+  <% end %>
+
+  <%= render 'spree/shared/search', section: section, logo: section.logo, logo_height: section.preferred_desktop_logo_height %>
+</header>

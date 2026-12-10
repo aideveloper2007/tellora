@@ -70,7 +70,7 @@ class PagePlan
       end
 
       plan = normalize(raw, store_name: store.name)
-      design = DesignEngine::StoreDesign.compose(store: store, description: description)
+      design = DesignEngine::StoreDesign.compose(store: store, description: brief_for(description, raw))
       family = StyleFamily.known?(design&.dig('family')) ? design['family'] : StyleFamily.resolve(raw['family'])
       save(theme, family, plan)
       if design
@@ -81,6 +81,18 @@ class PagePlan
       attach_images(theme, raw['images'])
       StyleFamily.install!(store, family, design: design)
       plan
+    end
+
+    # What the owner's words say about the design (DesignEngine::Brief), with the kind of
+    # store the AI read from them when it is one we know ("drill bits" -> tools), since
+    # the AI understands any product and the keyword list does not
+    def brief_for(description, raw)
+      brief = DesignEngine::Brief.from_text(description)
+      kind = raw.is_a?(Hash) ? raw['store_kind'].to_s.strip.downcase : ''
+      brief['category'] = kind if kind.present? && kind != 'general' && DesignEngine::Recipes.known?(kind)
+      brief
+    rescue StandardError
+      description
     end
 
     # The plan of a theme, always complete (old or partial plans get defaults)
@@ -230,6 +242,7 @@ class PagePlan
           'title' => text(banner['title'], :title, base['banner']['title']),
           'text' => text(banner['text'], :text, base['banner']['text']),
           'cta' => text(banner['cta'], :short, base['banner']['cta']),
+          'points' => points(banner['points']),
           'image_query' => text(banner['image_query'], :query, '')
         }
       }
@@ -433,10 +446,17 @@ class PagePlan
       value.is_a?(Hash) ? value : {}
     end
 
+    # Plain text: no HTML tags, and "&" as a real "&" (strip_tags gives "&amp;", which the
+    # page would show as "&amp;" after escaping it again)
     def text(value, limit, fallback)
-      clean = String.new(ActionController::Base.helpers.strip_tags(value.to_s).to_str).squish
+      clean = CGI.unescapeHTML(String.new(ActionController::Base.helpers.strip_tags(value.to_s).to_str)).squish
       clean = clean.truncate(LIMITS.fetch(limit), separator: ' ', omission: '…') if clean.length > LIMITS.fetch(limit)
       clean.presence || fallback.to_s
+    end
+
+    # Up to 3 short selling points (the Tools template's dark band); [] when none
+    def points(value)
+      Array(value).map { |p| text(p, :title, '') }.reject(&:blank?).first(3)
     end
 
     def promises(value, fallback)

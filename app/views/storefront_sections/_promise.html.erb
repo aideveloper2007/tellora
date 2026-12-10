@@ -1,4 +1,25 @@
-<%# Three short promises under the hero. locals: promises, variant (optional: icons | strip, from the store's design) %>
+<%# Three short promises under the hero. locals: promises, variant (optional: icons | strip, from the store's design)
+
+    variant 'pro' (the hand-made themes, config/design_engine/themes.yml; look in
+    public/design_engine/pro.css and the theme's own presets/<theme>.css): trust strip: the store's promises in one white bar, icon boxes in the
+    accent colour. locals: promises ([{ icon, title, text }]) %>
+<% if local_assigns[:variant] == 'pro' %>
+<% items = Array(promises).select { |p| p.is_a?(Hash) && p['title'].present? } %>
+<% if items.any? %>
+<section class="pro-trust" aria-label="<%= Spree.t(:why_shop_with_us, default: 'Why shop with us') %>">
+  <div class="tl-wrap">
+    <ul class="pro-trust-row" style="--pro-cols: <%= items.size %>">
+      <% items.each do |item| %>
+        <li class="pro-trust-item">
+          <span class="pro-trust-icon"><%= tl_icon(item['icon']) %></span>
+          <span><strong><%= item['title'] %></strong><% if item['text'].present? %><small><%= item['text'] %></small><% end %></span>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+</section>
+<% end %>
+<% else %>
 <section class="tl-promise tl-promise--<%= local_assigns[:variant].presence || 'icons' %>">
   <ul class="tl-wrap">
     <% promises.each do |promise| %>
@@ -9,3 +30,4 @@
     <% end %>
   </ul>
 </section>
+<% end %>

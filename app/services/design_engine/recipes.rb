@@ -8,18 +8,19 @@ module DesignEngine
   #
   #   DesignEngine::Recipes.find('coffee')              # recipe hash (general when unknown)
   #   DesignEngine::Recipes.match('Organic coffee from Kerala, beans and filter coffee')  # 'coffee'
-  #   DesignEngine::Recipes::VARIANTS['hero']           # %w[split full_bleed]
+  #   DesignEngine::Recipes::VARIANTS['hero']           # %w[split full_bleed ...]
   module Recipes
     # Section variants that exist (app/views/design_engine/sections/<type>/_<variant>.html.erb)
+    # 'pro': the hand-made themes' look of a section (config/design_engine/themes.yml)
     VARIANTS = {
-      'hero' => %w[split full_bleed boxed],
-      'promises' => %w[icons strip],
-      'products' => %w[tall square compact],
-      'collection' => %w[tall square compact],
-      'categories' => %w[tiles strip mosaic],
+      'hero' => %w[split full_bleed boxed pro],
+      'promises' => %w[icons strip pro],
+      'products' => %w[tall square compact pro],
+      'collection' => %w[tall square compact pro],
+      'categories' => %w[tiles strip mosaic pro],
       'story' => %w[side overlay intro],
-      'steps' => %w[numbered cards],
-      'banner' => %w[split centered promo],
+      'steps' => %w[numbered cards pro],
+      'banner' => %w[split centered promo pro],
       'faq' => %w[list],
       'text' => %w[plain],
       'reviews' => %w[cards]

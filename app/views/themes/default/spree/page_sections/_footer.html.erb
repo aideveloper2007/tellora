@@ -1,6 +1,74 @@
-<%# Our copy of spree_storefront's footer (themes/default/spree/page_sections/_footer.html.erb),
-    without the "Powered by Spree Commerce" line. Keep the rest in step with the gem when Spree is updated. %>
-<% cache_unless page_builder_enabled?, [*spree_base_cache_scope.call(section), current_store] do %>
+<%# The store's footer: Spree 5.1.0's footer for every store, and the hand-made themes'
+    footer for stores whose theme asks for it (themes.yml, footer: pro): dark footer with
+    the logo, the store's description and contact details (Admin > Settings), social links,
+    the footer's own link columns (Shop, Account, Company, Info), and the copyright line.
+    "Powered by" shows the platform's brand of the visitor's country (platform_name). %>
+<% tl_design = @design_override || (DesignEngine::Spec.for(current_theme) rescue nil) %>
+<% pro = DesignEngine::Themes.footer_for(tl_design) == 'pro' rescue false %>
+<% platform = (respond_to?(:platform_name) ? platform_name : nil) rescue nil %>
+<% cache_unless page_builder_enabled?, [*spree_base_cache_scope.call(section), current_store, (pro ? 'pro' : 'standard'), platform.to_s] do %>
+  <% if pro %>
+    <footer
+      id='footer'
+      class='pro-footer'
+      <% unless current_theme_preview %>
+      data-turbo-permanent
+      <% end %>>
+      <% columns = section.blocks.includes(:links).select { |block| block.links.any? } %>
+      <div class="page-container pro-foot-top" style="--pro-foot-cols: <%= [columns.size, 1].max %>">
+        <div class="pro-foot-brand">
+          <%= render 'spree/shared/logo', logo: section.logo.attached? ? section.logo : current_header_logo %>
+          <% about = current_store.description.presence || current_store.meta_description.presence %>
+          <% if about.present? %><p class="pro-foot-about"><%= strip_tags(about.to_s).truncate(220) %></p><% end %>
+          <% if current_store.contact_phone.present? || current_store.customer_support_email.present? %>
+            <ul class="pro-foot-contact">
+              <% if current_store.contact_phone.present? %>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+                  <a href="tel:<%= current_store.contact_phone.to_s.gsub(/[^\d+]/, '') %>"><%= current_store.contact_phone %></a>
+                </li>
+              <% end %>
+              <% if current_store.customer_support_email.present? %>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                  <a href="mailto:<%= current_store.customer_support_email %>"><%= current_store.customer_support_email %></a>
+                </li>
+              <% end %>
+            </ul>
+          <% end %>
+          <div class="pro-foot-social">
+            <% Spree::Store::SUPPORTED_SOCIAL_NETWORKS.each do |media| %>
+              <% if current_store.send(media).present? %>
+                <%= link_to current_store.send("#{media}_link"), 'aria-label': media.humanize do %>
+                  <%= render "spree/shared/icons/#{media.gsub('_', '-')}" %>
+                <% end %>
+              <% end %>
+            <% end %>
+          </div>
+        </div>
+        <% columns.each do |block| %>
+          <div class="pro-foot-col" <%= block_attributes(block) %>>
+            <h3><%= block.preferred_label %></h3>
+            <ul>
+              <% block.links.each do |link| %>
+                <li>
+                  <%= page_builder_link_to link, target: ('_blank' if link.open_in_new_tab), rel: ('noopener noreferrer' if link.open_in_new_tab), **link_attributes(link, as_html: false) do %>
+                    <%= link.label %>
+                  <% end %>
+                </li>
+              <% end %>
+            </ul>
+          </div>
+        <% end %>
+      </div>
+      <div class="pro-foot-bottom">
+        <div class="page-container">
+          <span>© <%= Time.now.year %> <a href='/'><%= current_store.name %></a>. <%= Spree.t(:all_rights_reserved) %>.</span>
+          <% if platform.present? %><span><%= Spree.t(:powered_by, default: 'Powered by') %> <%= platform %></span><% end %>
+        </div>
+      </div>
+    </footer>
+  <% else %>
   <footer
     id='footer'
     <% unless current_theme_preview %>
@@ -55,7 +123,11 @@
       <div class='page-container py-2 flex justify-center gap-2'>
         <span>© <%= Time.now.year %>
         <a href='/'><%= current_store.name %></a>. <%= Spree.t(:all_rights_reserved) %>.</span>
+        <% if platform.present? %>
+          <span><%= Spree.t(:powered_by, default: 'Powered by') %> <%= platform %></span>
+        <% end %>
       </div>
     </div>
   </footer>
+  <% end %>
 <% end %>

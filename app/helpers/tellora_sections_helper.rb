@@ -16,7 +16,15 @@ module TelloraSectionsHelper
     'heart' => '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
     'sparkle' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
     'hand' => '<path d="M8 13V6a1.5 1.5 0 0 1 3 0v6M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5A6.5 6.5 0 0 1 4 15.5L3 12a1.5 1.5 0 0 1 2.8-1L8 14"/>',
-    'clock' => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>'
+    'clock' => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
+    'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    'check' => '<path d="m5 12 5 5L20 7"/>',
+    'cart' => '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
+    'bolt' => '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+    'grid' => '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+    'phone' => '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+    'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    'search' => '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'
   }.freeze
 
   def tl_icon(name)
@@ -83,6 +91,47 @@ module TelloraSectionsHelper
     variant if product.available? && variant.respond_to?(:purchasable?) && variant.purchasable?
   rescue StandardError
     nil
+  end
+
+  # How much the shopper saves on a product on sale ("₹2,500"), else nil
+  def tl_saving(product)
+    price = product.price_in(current_currency)
+    return nil unless price&.amount.present? && price.compare_at_amount.present? && price.compare_at_amount > price.amount
+
+    Spree::Money.new(price.compare_at_amount - price.amount, currency: current_currency).to_s
+  rescue StandardError
+    nil
+  end
+
+  # Real stock for a product card: { text: 'In stock' } or { text: 'Only 3 left', low: true },
+  # nil when it cannot be bought now (the card says "Sold out") or only on backorder
+  def tl_stock_note(product)
+    return nil unless product.available?
+
+    variants = product.has_variants? ? product.variants.to_a : [product.default_variant]
+    buyable = variants.select { |v| v.respond_to?(:purchasable?) && v.purchasable? }
+    return nil if buyable.empty?
+
+    tracked = buyable.all? { |v| v.respond_to?(:should_track_inventory?) && v.should_track_inventory? }
+    on_hand = tracked ? buyable.sum { |v| v.total_on_hand.to_i } : nil
+    if on_hand&.between?(1, 5)
+      { text: Spree.t(:only_n_left, count: on_hand, default: "Only #{on_hand} left"), low: true }
+    elsif !tracked || on_hand.to_i.positive?
+      { text: Spree.t(:in_stock, default: 'In stock') }
+    end
+  rescue StandardError
+    nil
+  end
+
+  # Up to three of the product's own specs (its properties, e.g. "18V", "Brushless"),
+  # short values only, in the order set in the admin
+  def tl_product_specs(product)
+    return [] unless product.respond_to?(:product_properties)
+
+    product.product_properties.sort_by { |pp| pp.try(:position).to_i }
+           .map { |pp| pp.value.to_s.squish }.reject(&:blank?).select { |v| v.length <= 24 }.first(3)
+  rescue StandardError
+    []
   end
 
   def tl_product_category(product)

@@ -34,6 +34,10 @@ module DesignEngine
   #   DesignEngine::StoreDesign.redesign!(code)                         "New design"
   #   DesignEngine::StoreDesign.recolour!(store:, theme:, accent: '#hex')  "Colour"
   #   DesignEngine::StoreDesign.refont!(store:, theme:, fonts: 'lora_lato') "Fonts"
+  #
+  # The builder chat ("make it brown and cream", "more elegant fonts", "undo the colours"):
+  #   DesignEngine::StoreDesign.restyle!(store:, theme:, page: '#hex', deep: '#hex', accent: '#hex', fonts: 'key')
+  #   DesignEngine::StoreDesign.undo_style!(store:, theme:)
   module StoreDesign
     # Which hand-built families suit each category (first = most typical)
     FAMILIES = {
@@ -53,6 +57,7 @@ module DesignEngine
     class Refused < StandardError; end
 
     CHOICES_KEY = 'design_choices'   # theme preference: the designs on offer
+    PREVIOUS_KEY = 'design_previous' # theme preference: colours and fonts before the last chat change
     PICKED_KEY = 'design_picked'     # theme preference: the owner has chosen (or closed the picker)
     PREVIEW_FOR = 2.hours
 
@@ -65,7 +70,8 @@ module DesignEngine
       tenant = store.code.to_s
       brief = description.is_a?(Hash) ? description : Brief.from_text(description)
       seed = Spec.new_seed
-      personality = Personality.known?(personality) ? personality.to_s : Personality.pick(Random.new, 1).first
+      # A kind of store with a hand-made theme (themes.yml) gets it; others a random personality
+      personality = Personality.known?(personality) ? personality.to_s : Personality.pick(Random.new, 1, category: brief['category']).first
       spec = Composer.new(brief, seed: seed, personality: personality)
                      .compose { |fingerprint| fingerprint == avoid || taken?(fingerprint, tenant) }
       options = FAMILIES[spec['category']] || FAMILIES['general']
@@ -116,7 +122,7 @@ module DesignEngine
     # choose from. Nothing is recorded: call use_choice! with the one picked.
     def choices(store:, description:, count: 4)
       brief = Brief.from_text(description)
-      Personality.pick(Random.new, count).filter_map do |name|
+      Personality.pick(Random.new, count, category: brief['category']).filter_map do |name|
         compose(store: store, description: brief, personality: name, record: false)
       end
     end
@@ -126,7 +132,8 @@ module DesignEngine
     def offer_choices!(store:, theme:, count: 4)
       current = Spec.for(theme)
       brief = current.is_a?(Hash) && current['brief'].is_a?(Hash) ? current['brief'] : Brief.from_text(description_for(store, theme))
-      names = Personality.pick(Random.new, Personality::NAMES.size).reject { |n| current && n == (current['personality'] || 'editorial') }
+      kind = current.is_a?(Hash) ? current['category'] : brief['category']
+      names = Personality.pick(Random.new, Personality.all.size, category: kind).reject { |n| current && n == (current['personality'] || 'editorial') }
       specs = current ? [current] : []
       names.each do |name|
         break if specs.size >= count
@@ -192,7 +199,7 @@ module DesignEngine
         'index' => index,
         'version' => version,
         'current' => current ? true : false,
-        'label' => Personality::LABELS[spec['personality'].to_s] || 'Editorial',
+        'label' => Personality.label(spec['personality']),
         'fonts' => font[:display] == font[:body] ? font[:display] : "#{font[:display]} & #{font[:body]}",
         'colours' => [(palette['brand'] unless spec['personality'].to_s.in?(['', 'editorial'])), palette['accent'], palette['background']].compact.uniq,
         'token' => preview_verifier.generate([store.code.to_s, version, index], expires_in: PREVIEW_FOR, purpose: :design_preview)
@@ -245,6 +252,65 @@ module DesignEngine
       spec['tokens']['palette']['accent']
     end
 
+    # Colours and / or fonts from the builder chat, all in one change. Any of page (page
+    # colour), deep (header, footer, bands), accent (buttons, links) and fonts (a pairing key)
+    # can be nil: it stays as it is. The palette is worked out again, so text always reads
+    # on the page and on the deep colour. The colours and fonts before are kept for undo_style!.
+    # Returns what changed: { 'page', 'deep', 'accent', 'fonts' } (the values in use now).
+    def restyle!(store:, theme:, page: nil, deep: nil, accent: nil, fonts: nil)
+      page = Palette.hex?(page) ? Palette.normalize(page) : nil
+      deep = Palette.hex?(deep) ? Palette.normalize(deep) : nil
+      accent = Palette.hex?(accent) ? Palette.normalize(accent) : nil
+      fonts = Typography.known?(fonts) ? fonts.to_s : nil
+      raise Refused, 'Tell me the colours or fonts you would like.' unless page || deep || accent || fonts
+
+      spec = own_design!(theme)
+      before = { 'palette' => spec.dig('tokens', 'palette'), 'fonts' => spec.dig('tokens', 'fonts') }
+      palette = spec.dig('tokens', 'palette') || {}
+      changed = {}
+
+      if page || deep || accent
+        background = page || palette['background']
+        new_palette = Palette.build(accent: accent || palette['accent'] || '#111111', background: background)
+        brand = deep || palette['brand']
+        # text on the deep colour is white or near-black, whichever reads (on_brand)
+        if Palette.hex?(brand)
+          new_palette['brand'] = brand
+          new_palette['on_brand'] = Palette.best_text_on(brand)
+          if Palette.luminance(new_palette['accent']) > 0.45 && Palette.contrast(brand, new_palette['background']) >= 4.5
+            new_palette['link'] = brand
+          end
+        end
+        spec['tokens']['palette'] = new_palette
+        changed['page'] = new_palette['background'] if page
+        changed['deep'] = new_palette['brand'] if deep
+        changed['accent'] = new_palette['accent'] if accent
+      end
+      if fonts
+        spec['tokens']['fonts'] = fonts
+        changed['fonts'] = fonts
+      end
+
+      update!(store, theme, spec, forget: (page || deep || accent ? %w[accent] : []) + (fonts ? %w[display body] : []))
+      write_pref!(theme, PREVIOUS_KEY, before)
+      changed
+    end
+
+    # Back to the colours and fonts before the last chat change (once: undoing again
+    # goes back to the change)
+    def undo_style!(store:, theme:)
+      before = read_pref(theme, PREVIOUS_KEY)
+      raise Refused, 'There is no earlier colour or font change to go back to.' unless before.is_a?(Hash) && before['palette'].is_a?(Hash)
+
+      spec = own_design!(theme)
+      now = { 'palette' => spec.dig('tokens', 'palette'), 'fonts' => spec.dig('tokens', 'fonts') }
+      spec['tokens']['palette'] = before['palette']
+      spec['tokens']['fonts'] = before['fonts'] if Typography.known?(before['fonts'])
+      update!(store, theme, spec, forget: %w[accent display body])
+      write_pref!(theme, PREVIOUS_KEY, now)
+      true
+    end
+
     # One of the tested font pairings (DesignEngine::Typography)
     def refont!(store:, theme:, fonts:)
       raise Refused, 'Those fonts are not available.' unless Typography.known?(fonts)
@@ -285,7 +351,7 @@ module DesignEngine
         'fonts' => own_fonts ? nil : font[:key],
         'font_name' => display == body ? display : "#{display} & #{body}",
         'display' => display,
-        'colours' => ([accent] + recipe['accents'].map { |c| Palette.normalize(c) }).compact.uniq.first(7),
+        'colours' => ([accent] + Personality.colour_sets(recipe['key']).map { |set| Palette.normalize(set[1]) }).compact.uniq.first(7),
         'pairings' => keys.first(6).map do |key|
           pair = Typography.find(key)
           { 'key' => key, 'name' => pair[:display] == pair[:body] ? pair[:display] : "#{pair[:display]} & #{pair[:body]}",

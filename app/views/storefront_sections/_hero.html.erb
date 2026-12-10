@@ -1,4 +1,50 @@
-<%# Hero: words on one side, a tall photo with a small note card on the other. locals: hero, image, variant (optional: split | full_bleed | boxed, from the store's design) %>
+<%# Hero: words on one side, a tall photo with a small note card on the other. locals: hero, image, variant (optional: split | full_bleed | boxed, from the store's design)
+
+    variant 'pro' (the hand-made themes, config/design_engine/themes.yml; look in
+    public/design_engine/pro.css and the theme's own presets/<theme>.css): hero: dark panel with the words and buttons, the hero photo in a slanted
+    frame with safety-yellow stripes, the small note card on it, and beside it two offer
+    boxes for the store's first two categories (photo, name, number of products).
+    pro also takes offers ([{ taxon:, image: }]) %>
+<% if local_assigns[:variant] == 'pro' %>
+<% offers = Array(local_assigns[:offers]) %>
+<section class="pro-hero" aria-labelledby="tl-hero-title">
+  <div class="tl-wrap pro-hero-grid<%= ' pro-hero-grid--solo' if offers.empty? %>">
+    <div class="pro-hero-main">
+      <div class="pro-hero-text">
+        <% if hero['kicker'].present? %><p class="pro-kicker"><%= hero['kicker'] %></p><% end %>
+        <h2 class="pro-h1" id="tl-hero-title"><%= hero['title'] %><% if hero['emphasis'].present? %> <span><%= hero['emphasis'] %></span><% end %></h2>
+        <% if hero['lede'].present? %><p class="pro-lede"><%= hero['lede'] %></p><% end %>
+        <div class="pro-actions">
+          <a class="pro-btn pro-btn-accent" href="<%= spree.products_path %>"><%= hero['primary_cta'].presence || Spree.t(:shop_now, default: 'Shop now') %></a>
+          <% if hero['secondary_cta'].present? %><a class="pro-btn pro-btn-line" href="#pro-band"><%= hero['secondary_cta'] %></a><% end %>
+        </div>
+      </div>
+      <div class="pro-hero-media">
+        <%= render 'storefront_sections/photo', image: image, width: 900, height: 900, alt: current_store.name, label: current_store.name, klass: 'pro-hero-photo', eager: true %>
+        <% if hero['note_title'].present? %>
+          <div class="pro-hero-note"><strong><%= hero['note_title'] %></strong><% if hero['note_text'].present? %><span><%= hero['note_text'] %></span><% end %></div>
+        <% end %>
+      </div>
+    </div>
+    <% if offers.any? %>
+      <div class="pro-hero-side">
+        <% offers.each_with_index do |offer, i| %>
+          <% taxon = offer[:taxon] %>
+          <% link = (spree.nested_taxons_path(taxon.permalink) rescue "/t/#{taxon.permalink}") %>
+          <a class="pro-offer<%= i.zero? ? ' pro-offer--accent' : '' %>" href="<%= link %>">
+            <div class="pro-offer-text">
+              <p class="pro-offer-kicker"><%= Spree.t(:shop, default: 'Shop') %></p>
+              <h3 class="pro-h3"><%= taxon.name %></h3>
+              <span class="pro-more"><%= Spree.t(:shop_now, default: 'Shop now') %> <%= tl_icon('arrow') %></span>
+            </div>
+            <%= render 'storefront_sections/photo', image: offer[:image], width: 420, height: 420, alt: '', label: taxon.name, klass: 'pro-offer-photo' %>
+          </a>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
+</section>
+<% else %>
 <section class="tl-hero tl-hero--<%= local_assigns[:variant].presence || 'split' %>" aria-labelledby="tl-hero-title">
   <div class="tl-wrap tl-hero-grid">
     <div class="tl-hero-text">
@@ -21,3 +67,4 @@
     </div>
   </div>
 </section>
+<% end %>

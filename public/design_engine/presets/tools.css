@@ -1,0 +1,12 @@
+/* ==========================================================================
+   Tools pro theme (themes.yml: tools): only what is this theme's own, on top of
+   pro.css. Safety stripes behind the hero photo and in the help band.
+   ========================================================================== */
+.tl-pro .pro-hero-media::before { content: ''; position: absolute; inset: 0 0 0 -2.5rem; z-index: 0;
+  clip-path: polygon(14% 0, 100% 0, 100% 100%, 0 100%);
+  background: repeating-linear-gradient(135deg, var(--pro-accent) 0 22px, var(--pro-accent-dark) 22px 44px); }
+.tl-pro .pro-help::after { content: ''; position: absolute; top: 0; bottom: 0; right: -2rem; width: 10rem; opacity: 0.08;
+  background: repeating-linear-gradient(135deg, currentColor 0 14px, transparent 14px 28px); pointer-events: none; }
+@media (max-width: 640px) {
+  .tl-pro .pro-hero-media::before { inset: 0; clip-path: polygon(0 12%, 100% 0, 100% 100%, 0 100%); }
+}

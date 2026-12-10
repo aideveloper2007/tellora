@@ -12,38 +12,49 @@ module DesignEngine
   #   market     Busy shop: strong colour header, many small products, category strip
   #   luxury     Dark page, gold accent, big photos, few products, airy
   #   playful    Bright colour, tinted page, round shapes, friendly fonts
+  # and the hand-made themes (DesignEngine::Themes, config/design_engine/themes.yml), which
+  # are fixed designs offered first to the kinds of store they fit, never a random pick.
   #
   #   DesignEngine::Personality.apply!(tokens, sections, name, rng:, recipe:, owner_accent:)
   #   DesignEngine::Personality.pick(rng, count)   different personalities for previews
   module Personality
     NAMES = %w[bold editorial market luxury playful].freeze
+    # Hand-made templates, by the kind of store they are made for (recipe key)
     LABELS = {
       'bold' => 'Bold retail', 'editorial' => 'Editorial', 'market' => 'Market',
       'luxury' => 'Luxury', 'playful' => 'Playful'
     }.freeze
 
-    # Colour pairs known to look good together: [deep brand colour, accent]. Calculated pairs
-    # can land on muddy browns next to hot pinks; these never do.
-    BOLD_PAIRS = [
-      %w[#0e1f3d #e6f21a],  # navy + neon yellow
-      %w[#111111 #ff6a13],  # black + orange
-      %w[#10362a #b8f02a],  # forest + lime
-      %w[#1d2127 #e8322b],  # charcoal + red
-      %w[#1336c9 #ffd400],  # royal blue + yellow
-      %w[#4a0f1e #e3b04b],  # burgundy + gold
-      %w[#0b3b3f #ff7a59],  # deep teal + coral
-      %w[#1e1240 #33e1c4],  # midnight purple + aqua
-      %w[#23262b #19c3ff],  # graphite + cyan
-      %w[#0e2240 #e63946],  # navy + red
-      %w[#0d0d0d #e6f21a],  # black + neon yellow
-      %w[#14213d #fca311]   # navy + amber
-    ].freeze
-    # [deep colour (footer, top bar), header / button colour]
-    MARKET_PAIRS = [
-      %w[#1b1b1b #d62828], %w[#0f2a1d #1f9d55], %w[#14213d #f77f00],
-      %w[#10203a #1463ff], %w[#2d0b3a #c2185b], %w[#1c1c1c #0a8f7f]
-    ].freeze
-    PLAYFUL_ACCENTS = %w[#ff6b6b #4d96ff #ffb703 #2ec4b6 #9b5de5 #f15bb5 #06d6a0].freeze
+    # Colours that suit each kind of store: [deep colour (header, footer, bands), accent
+    # (buttons, links, highlights), page colour]. Every personality picks from its store's
+    # own sets, so a bakery always gets bakery colours (cocoa, caramel, cream, raspberry)
+    # and never a sports shop's (royal blue + yellow). The owner's own colours always win.
+    COLOUR_SETS = {
+      'coffee' => [%w[#2b1b14 #c8873a #faf6f0], %w[#1f3a2e #c69c6d #f7f4ee], %w[#3b2418 #b5522b #fbf5ec], %w[#241c17 #d9a441 #f6f1ea]],
+      'bakery' => [%w[#3b2418 #c98a3c #fbf5ec], %w[#4a2a1c #b23a48 #fffaf3], %w[#3b2418 #e2607a #fdf1ee], %w[#5a3e2b #6f8f6a #faf7f2]],
+      'food' => [%w[#1f3d2b #e07a2e #fbfaf5], %w[#2b2b2b #c0392b #fffaf5], %w[#2f4a1f #d9a441 #f8f6ee], %w[#3b2a20 #6d8b3a #faf8f2]],
+      'drinks' => [%w[#14213d #ff4f5a #ffffff], %w[#1b1b1b #ffb000 #fffdf7], %w[#102a2a #00a6a6 #f5fbfb], %w[#24123d #ff7a00 #fbf8ff]],
+      'fashion' => [%w[#111111 #b23a48 #ffffff], %w[#1c1c1c #c8553d #f7f3ee], %w[#1b2a41 #8a6d3b #f6f4f0], %w[#22301f #6b7f4e #f5f3ee]],
+      'shoes' => [%w[#111111 #ff5a1f #ffffff], %w[#0e1f3d #ffd400 #ffffff], %w[#1d2127 #c1121f #f7f7f7], %w[#10362a #b8f02a #ffffff]],
+      'bags' => [%w[#2b1d14 #a67c52 #f8f4ef], %w[#111111 #8a2c2c #f7f5f2], %w[#1f2f2f #b07d62 #f5f2ed], %w[#3a2a1e #c8a46b #fbf8f3]],
+      'jewellery' => [%w[#111111 #b08d57 #faf8f4], %w[#3b0d1f #c9a25a #fbf7f4], %w[#0f1f33 #b08d57 #f7f6f2], %w[#1f1f1f #9a7b4f #f4efe8]],
+      'beauty' => [%w[#3d2b30 #c06c84 #fdf6f5], %w[#2f2a3a #b5838d #faf6f7], %w[#2e3b33 #5f7f6d #f6f7f3], %w[#3a2622 #e07a5f #fdf5f0]],
+      'health' => [%w[#14342f #2a9d8f #f5faf8], %w[#1d3b24 #6a994e #f7faf4], %w[#1b2d3a #457b9d #f5f8fa], %w[#22313a #e9a23b #fbfaf6]],
+      'electronics' => [%w[#0b1220 #2f6bff #ffffff], %w[#111827 #00b894 #f7f9fb], %w[#160f2e #6c5ce7 #f8f7fd], %w[#111111 #ff6b00 #fafafa]],
+      'home' => [%w[#2e2a24 #8a6d3b #f7f4ef], %w[#22301f #6b8f71 #f4f3ee], %w[#3a2a20 #b07d62 #faf6f1], %w[#263238 #c08552 #f5f5f2]],
+      'toys' => [%w[#1f2a6b #ffb703 #fffbf2], %w[#2b1d52 #ff6b6b #fff7f5], %w[#0f3d3a #ff9f1c #f3fbfa], %w[#1d2b53 #4d96ff #f5f8ff]],
+      'pets' => [%w[#1f3b3a #e76f51 #fbf7f2], %w[#263c5a #f4a261 #f8f9fb], %w[#2d2a4a #2a9d8f #f7f8f6], %w[#33261d #6a994e #faf7f0]],
+      'sports' => [%w[#0e1f3d #e63946 #ffffff], %w[#111111 #ff5400 #f7f7f7], %w[#10362a #b8f02a #ffffff], %w[#1d2127 #00b4d8 #f6f8fa]],
+      'books' => [%w[#2a1a14 #7f1d1d #faf7f0], %w[#13233a #b08d57 #f7f5ef], %w[#1f2a1a #9a3412 #f8f6f0], %w[#2b1630 #c2853d #faf7f2]],
+      'handmade' => [%w[#2f2a1f #bc6c25 #faf6ee], %w[#283618 #dda15e #fefae0], %w[#3a2433 #c44536 #fbf6f3], %w[#1f3340 #e9c46a #f7f5ef]],
+      'flowers' => [%w[#2d3a2e #c9184a #fdf7f6], %w[#3a2a3f #e07a5f #fbf6f7], %w[#1f3a2d #b5838d #f8f6f2], %w[#2b2233 #e6a5b8 #fdf8f9]],
+      'tools' => [%w[#15171a #ffc414 #f4f4f2], %w[#1c1f24 #f26b1d #f4f4f2], %w[#22262b #d92d20 #f5f5f4], %w[#0f2a44 #ffb400 #f3f5f7]],
+      'general' => [%w[#0e1f3d #2f6bff #ffffff], %w[#111827 #0f766e #f8fafa], %w[#1d2127 #e8322b #ffffff], %w[#23262b #c2410c #faf9f7]]
+    }.freeze
+    # Which set each personality starts from (index into the store's sets), so the four
+    # designs on offer show different colours of the same family
+    SET_FOR = { 'bold' => 0, 'market' => 1, 'playful' => 2, 'editorial' => 3, 'luxury' => 0 }.freeze
+
     GOLD = [0.78, 0.11, 80].freeze
     # Hues (OKLCH) that turn brown when made deep and dark; deep colours avoid them
     MUDDY = (35..115).freeze
@@ -95,12 +106,35 @@ module DesignEngine
     module_function
 
     def known?(name)
-      NAMES.include?(name.to_s)
+      NAMES.include?(name.to_s) || Themes.known?(name)
     end
 
-    # count different personalities, in random order (editorial included only by chance)
-    def pick(rng, count = 4)
-      NAMES.shuffle(random: rng).first(count.clamp(1, NAMES.size))
+    # A hand-made theme rather than a personality
+    def preset?(name)
+      Themes.known?(name)
+    end
+
+    # The hand-made theme for a kind of store (recipe key), or nil
+    def preset_for(category)
+      Themes.for_category(category)
+    end
+
+    # Every design style: the personalities and the themes
+    def all
+      NAMES + Themes.names
+    end
+
+    def label(name)
+      Themes.find(name)&.fetch('name') || LABELS[name.to_s] || 'Editorial'
+    end
+
+    # count different personalities, in random order (editorial included only by chance).
+    # A store kind with a hand-made theme gets it first.
+    def pick(rng, count = 4, category: nil)
+      preset = preset_for(category)
+      names = NAMES.shuffle(random: rng)
+      names = [preset] + names if preset
+      names.first(count.clamp(1, names.size))
     end
 
     # Changes the composed tokens and sections to the personality. Editorial keeps the
@@ -108,24 +142,25 @@ module DesignEngine
     def apply!(tokens, sections, name, rng:, recipe:, owner_accent: nil, owner_background: nil)
       name = known?(name) ? name.to_s : 'editorial'
       tokens['personality'] = name
-      style = STYLES[name]
+      style = STYLES[name] || Themes.style(name)
+      category = recipe.is_a?(Hash) ? recipe['key'].to_s : 'general'
+      set = colour_set(category, name, rng)
       unless style
-        tokens.merge!('header' => 'page', 'footer' => 'band', 'top' => 'band', 'heading' => 'plain')
-        tokens['palette'] = with_brand(tokens['palette'])
+        # Editorial: the recipe's fonts, shapes and sections, in the store's own colours
+        tokens['palette'] = palette_for(set, name, owner_accent: owner_accent, owner_background: owner_background,
+                                             tone: tokens.dig('palette', 'tone') == 'dark' ? 'dark' : 'light')
+        # footer and top bar in the set's deep colour (walnut, navy...), not the text colour
+        tokens.merge!('header' => 'page', 'footer' => 'brand', 'top' => 'brand', 'heading' => 'plain')
         return sections
       end
 
-      hue = Palette.to_oklch(tokens['palette']['accent'])[2]
-      pair = pair_for(name, rng)
-      accent = owner_accent || (pair ? pair[1] : accent_for(name, hue, rng))
-      background = owner_background || background_for(name, hue)
-      palette = Palette.build(accent: accent, background: background, tone: style[:tone])
-      tokens['palette'] =
-        if name == 'luxury' then with_brand(palette, deep: nil)
-        elsif pair then with_brand(palette, brand: pair[0])
-        else with_brand(palette, hue: Palette.to_oklch(accent)[2])
-        end
-      tokens['fonts'] = style[:fonts][rng.rand(style[:fonts].size)]
+      tokens['palette'] = palette_for(set, name, owner_accent: owner_accent, owner_background: owner_background,
+                                           tone: style[:tone], rng: rng)
+      # The personality's fonts that also suit the store's kind (a bakery's Fredoka, not
+      # a sports shop's Anton), else the personality's own
+      fonts = style[:fonts] & Array(recipe.is_a?(Hash) ? recipe['fonts'] : nil)
+      fonts = style[:fonts] if fonts.empty?
+      tokens['fonts'] = fonts[rng.rand(fonts.size)]
       tokens.merge!('shape' => style[:shape], 'density' => style[:density], 'photo_ratio' => style[:ratio],
                     'photo_frame' => style[:frame], 'header' => style[:header], 'footer' => style[:footer],
                     'top' => style[:top], 'heading' => style[:heading])
@@ -137,34 +172,45 @@ module DesignEngine
       layout.map do |type, variant|
         entry = { 'type' => type, 'variant' => variant }
         # full rows: 5 small cards a row (compact), else 4
-        entry['count'] = variant == 'compact' ? 10 : 8 if %w[products collection].include?(type)
+        entry['count'] = style[:products] || (variant == 'compact' ? 10 : 8) if %w[products collection].include?(type)
         entry['count'] = 6 if type == 'categories'
         entry
       end
     end
 
-    def pair_for(name, rng)
-      list = { 'bold' => BOLD_PAIRS, 'market' => MARKET_PAIRS }[name]
-      list && list[rng.rand(list.size)]
+    # The store kind's colour sets ([deep, accent, page] each)
+    def colour_sets(category)
+      COLOUR_SETS[category.to_s] || COLOUR_SETS['general']
     end
 
-    def accent_for(name, hue, rng)
-      case name
-      when 'playful'
-        PLAYFUL_ACCENTS[rng.rand(PLAYFUL_ACCENTS.size)]
-      when 'luxury'
-        Palette.from_oklch(GOLD[0] + rng.rand(-0.03..0.03), GOLD[1], GOLD[2] + rng.rand(-10.0..10.0))
-      when 'market'
-        Palette.from_oklch(0.56, 0.19, hue)
-      end
+    # The personality's own set of the store's kind (so the four designs on offer never
+    # share colours), its accent turned a touch (hue and lightness) so two stores of the
+    # same kind and personality are not exactly the same colour
+    def colour_set(category, name, rng)
+      sets = colour_sets(category)
+      # a hand-made theme keeps its own exact colours (safety yellow stays safety yellow)
+      return Themes.find(name)['colours'].first.dup if preset?(name)
+
+      deep, accent, page = sets[SET_FOR.fetch(name, 0) % sets.size]
+      l, c, h = Palette.to_oklch(accent)
+      [deep, Palette.from_oklch((l + rng.rand(-0.025..0.025)).clamp(0.3, 0.9), c, (h + rng.rand(-6.0..6.0)) % 360), page]
     end
 
-    def background_for(name, hue)
-      case name
-      when 'bold', 'market' then '#ffffff'
-      when 'playful' then Palette.from_oklch(0.975, 0.025, hue)
-      when 'luxury' then Palette.from_oklch(0.16, 0.008, hue)
+    # The full palette from a colour set. The owner's own colours win: their accent with a
+    # deep shade of it, their page colour. Luxury: a near-black page in the set's deep hue
+    # with a gold accent.
+    def palette_for(set, name, owner_accent: nil, owner_background: nil, tone: 'light', rng: nil)
+      deep, accent, page = set
+      if name == 'luxury'
+        accent = owner_accent || Palette.from_oklch(GOLD[0] + (rng ? rng.rand(-0.03..0.03) : 0), GOLD[1],
+                                                    GOLD[2] + (rng ? rng.rand(-10.0..10.0) : 0))
+        background = owner_background || Palette.from_oklch(0.16, 0.012, Palette.to_oklch(deep)[2])
+        return with_brand(Palette.build(accent: accent, background: background, tone: 'dark'), deep: nil)
       end
+
+      background = owner_background || (tone == 'dark' ? nil : page)
+      palette = Palette.build(accent: owner_accent || accent, background: background, tone: tone)
+      owner_accent ? with_brand(palette, hue: Palette.to_oklch(owner_accent)[2]) : with_brand(palette, brand: deep)
     end
 
     # Adds the deep brand colour (header / footer / promo band) and the text on it: the

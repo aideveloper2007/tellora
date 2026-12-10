@@ -1,4 +1,27 @@
-<%# Full-width banner: photo beside a short message and one button. locals: banner, image, variant (optional: split | centered | promo, from the store's design) %>
+<%# Full-width banner: photo beside a short message and one button. locals: banner, image, variant (optional: split | centered | promo, from the store's design)
+
+    variant 'pro' (the hand-made themes, config/design_engine/themes.yml; look in
+    public/design_engine/pro.css and the theme's own presets/<theme>.css): band: dark full-width band with the banner words, up to three selling
+    points with check marks, a button, and the banner photo in a frame with a yellow glow.
+    locals: banner (page plan words: title, text, cta, points), image %>
+<% if local_assigns[:variant] == 'pro' %>
+<section class="pro-band" id="pro-band" aria-labelledby="pro-band-title">
+  <div class="tl-wrap pro-band-grid">
+    <div>
+      <h2 class="pro-h2 pro-band-title" id="pro-band-title"><%= banner['title'] %></h2>
+      <% if banner['text'].present? %><p class="pro-lede"><%= banner['text'] %></p><% end %>
+      <% points = Array(banner['points']).reject(&:blank?) %>
+      <% if points.any? %>
+        <ul class="pro-checks"><% points.each do |point| %><li><%= tl_icon('check') %><%= point %></li><% end %></ul>
+      <% end %>
+      <a class="pro-btn pro-btn-accent" href="<%= spree.products_path %>"><%= banner['cta'].presence || Spree.t(:shop_now, default: 'Shop now') %></a>
+    </div>
+    <div class="pro-band-media">
+      <%= render 'storefront_sections/photo', image: image, width: 960, height: 720, alt: '', label: current_store.name, klass: 'pro-band-photo' %>
+    </div>
+  </div>
+</section>
+<% else %>
 <section class="tl-banner tl-banner--<%= local_assigns[:variant].presence || 'split' %>" aria-labelledby="tl-banner-title">
   <div class="tl-banner-grid">
     <%= render 'storefront_sections/photo', image: image, width: 960, height: 640, alt: '', label: current_store.name, klass: 'tl-banner-photo' %>
@@ -9,3 +32,4 @@
     </div>
   </div>
 </section>
+<% end %>

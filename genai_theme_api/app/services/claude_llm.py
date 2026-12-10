@@ -1149,6 +1149,10 @@ Return ONLY JSON in this shape, no markdown:
     # ------------------------------------------------------------------
 
     PLAN_PHOTO_SLOTS = (("hero", "vertical"), ("story", "horizontal"), ("banner", "horizontal"))
+    # The kinds of store the design engine knows (config/design_engine/recipes.yml in Rails)
+    STORE_KINDS = ["coffee", "food", "bakery", "drinks", "fashion", "shoes", "bags", "jewellery", "beauty",
+                   "health", "tools", "electronics", "home", "toys", "pets", "sports", "books", "handmade",
+                   "flowers", "general"]
     PLAN_ICONS = ["leaf", "truck", "calendar", "pin", "shield", "gift", "star",
                   "return", "heart", "sparkle", "hand", "clock"]
 
@@ -1187,8 +1191,15 @@ Writing rules:
 - Buttons: 2 to 4 words, an action ("Shop the coffee", "See the collection").
 - image_query: 2 to 4 plain English words that a stock photo site would understand, describing a real photo (for example "coffee beans roasting", "handmade ceramic mugs"). No brand names, no text, no people's names.
 
+Kind of store (store_kind): the ONE kind below that best fits what the shop sells, read from
+any product words, in any language ("drill bits", "angle grinders", "hardware shop" -> tools;
+"TV remotes", "phone cases" -> electronics; "hair combs" -> beauty; "steel bottles", "cups" -> home;
+"cricket bats" -> sports). Use "general" only when nothing fits.
+Kinds: {', '.join(self.STORE_KINDS)}
+
 Return ONLY this JSON, no markdown, no comments:
 {{
+  "store_kind": "one of the kinds above",
   "family": "one of: {', '.join(family_keys)}",
   "hero": {{
     "kicker": "up to 8 words: what the shop is",
@@ -1231,6 +1242,7 @@ Return ONLY this JSON, no markdown, no comments:
     "title": "up to 7 words",
     "text": "1 to 2 sentences",
     "cta": "2 to 4 words",
+    "points": ["3 short selling points of the shop, up to 8 words each, no numbers or claims the owner did not give"],
     "image_query": "photo for the banner (wide photo), different from the story photo"
   }}
 }}"""
@@ -1242,6 +1254,8 @@ Return ONLY this JSON, no markdown, no comments:
 
         if plan.get("family") not in family_keys:
             plan["family"] = family_keys[0]
+        if str(plan.get("store_kind") or "").strip().lower() not in self.STORE_KINDS:
+            plan["store_kind"] = "general"
 
         images: Dict[str, Any] = {}
         used_ids = set()
@@ -1258,7 +1272,7 @@ Return ONLY this JSON, no markdown, no comments:
                 used_ids.add(pick.get("id"))
                 images[slot] = pick
 
-        logger.info(f"Page plan for '{store_name}': family={plan['family']}, photos={list(images)}")
+        logger.info(f"Page plan for '{store_name}': kind={plan['store_kind']}, family={plan['family']}, photos={list(images)}")
         return {"plan": plan, "images": images}
 
     async def search_photos(self, query: str, count: int = 3, orientation: str = "all") -> List[Dict[str, Any]]:

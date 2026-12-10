@@ -79,6 +79,8 @@ module DesignEngine
                           weights: { display: '500;600;700', body: '400;500;600' }, tags: %w[bold sport loud] },
       'barlow_barlow' => { display: 'Barlow Condensed', body: 'Barlow', display_weight: 700, display_case: 'uppercase', tracking: 0.0, scale: 1.05,
                            weights: { display: '600;700;800', body: '400;500;600' }, tags: %w[bold sport streetwear] },
+      'barlowcond_inter' => { display: 'Barlow Condensed', body: 'Inter', display_weight: 800, display_case: 'uppercase', tracking: 0.01, scale: 1.08,
+                              weights: { display: '600;700;800', body: '400;500;600;700' }, tags: %w[bold industrial tools] },
       'bricolage_inter' => { display: 'Bricolage Grotesque', body: 'Inter', display_weight: 700, display_case: 'none', tracking: -0.03, scale: 0.95,
                              weights: { display: '600;700;800', body: '400;500;600' }, tags: %w[artistic modern bold] },
       'unbounded_manrope' => { display: 'Unbounded', body: 'Manrope', display_weight: 600, display_case: 'none', tracking: -0.02, scale: 0.8,

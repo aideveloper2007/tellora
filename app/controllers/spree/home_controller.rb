@@ -140,10 +140,19 @@ module Spree
     #   slider     -> { slides: [{ title, text, cta, link, image }] }
     #   look       -> { products: [...] }
     #   countdown  -> { ends_at: Time } (nothing when the offer has ended: the section is skipped)
+    #   hero       -> { offers: [{ taxon:, image: }] } the two offer boxes beside the hero
+    #                 (hand-made themes only)
+    # Categories carry their number of products (count:) in the hand-made themes.
     def section_data(sections)
       categories = nil
+      pro = theme_design?
       sections.each_with_index.each_with_object({}) do |(section, index), data|
         case section['type']
+        when 'hero'
+          next unless pro
+
+          categories ||= PageLayout.categories(current_store)
+          data[index] = { offers: categories.first(2).map { |t| { taxon: t, image: category_image(t) } } }
         when 'slider'
           categories ||= PageLayout.categories(current_store)
           data[index] = { slides: slides_for(section, categories) }
@@ -160,7 +169,9 @@ module Spree
           data[index] = { taxon: taxon, products: taxon ? home_products(section['count'] || FAMILY_PRODUCT_LIMIT, taxon: taxon) : [] }
         when 'categories'
           categories ||= PageLayout.categories(current_store)
-          data[index] = { categories: categories.first(section['count'] || 6).map { |t| { taxon: t, image: category_image(t) } } }
+          data[index] = { categories: categories.first(section['count'] || 6).map do |t|
+            { taxon: t, image: category_image(t), count: pro ? category_count(t) : nil }
+          end }
         end
       end
     end
@@ -186,6 +197,19 @@ module Spree
           'image' => @plan_images["slide_#{i + 2}"] || category_image(taxon) }
       end
       [first] + rest.first(3)
+    end
+
+    # The page is shown in a hand-made theme (config/design_engine/themes.yml)
+    def theme_design?
+      design = @design_override || (DesignEngine::Spec.for(current_genai_theme) rescue nil)
+      design.is_a?(Hash) && DesignEngine::Themes.known?(design['personality'])
+    end
+
+    # Number of products for sale in a category and its sub-categories
+    def category_count(taxon)
+      current_store.products.active(current_currency).in_taxon(taxon).reorder(nil).distinct.count(:id)
+    rescue StandardError
+      nil
     end
 
     # The category's own picture (square one first, as Spree's category tiles do), or the
