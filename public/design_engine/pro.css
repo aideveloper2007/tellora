@@ -93,8 +93,8 @@
 .tl-pro .pro-hero-grid { display: grid; grid-template-columns: 2.1fr 1fr; gap: 1rem; }
 .tl-pro .pro-hero-grid--solo { grid-template-columns: 1fr; }
 .tl-pro .pro-hero-main { position: relative; overflow: hidden; border-radius: var(--pro-r-card); background: var(--pro-deep); color: var(--pro-on-deep);
-  display: grid; grid-template-columns: 1.05fr 1fr; min-height: 28rem; max-height: 34rem; }
-.tl-pro .pro-hero-text { position: relative; z-index: 2; align-self: center; padding: clamp(2rem, 4vw, 3.5rem); }
+  display: grid; grid-template-columns: 1.05fr 1fr; min-height: 28rem; }
+.tl-pro .pro-hero-text { position: relative; z-index: 2; align-self: center; padding: clamp(2rem, 3.5vw, 3rem); min-width: 0; }
 .tl-pro .pro-hero-text .pro-lede { color: var(--pro-on-deep-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tl-pro .pro-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
 .tl-pro .pro-hero-text .pro-btn-line { color: var(--pro-on-deep); }
@@ -260,7 +260,8 @@
 @media (max-width: 1180px) {
   .tl-pro .pro-grid--5 { grid-template-columns: repeat(4, 1fr); }
   .tl-pro .pro-grid--5 > li:nth-child(n+9) { display: none; }   /* full rows only: 8 of 10 */
-  .tl-pro .pro-cats, .tl-pro .pro-cats--5, .tl-pro .pro-cats--4 { grid-template-columns: repeat(3, 1fr); }
+  .tl-pro .pro-cats, .tl-pro .pro-cats--5 { grid-template-columns: repeat(3, 1fr); }
+  .tl-pro .pro-cats--4 { grid-template-columns: repeat(4, 1fr); }   /* 4 stay in one row, no lone tile */
   .tl-pro .pro-hero-grid { grid-template-columns: 1fr; }
   .tl-pro .pro-hero-side { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
   .tl-pro .pro-help { grid-template-columns: 1fr 1fr; }
@@ -272,6 +273,7 @@
   .tl-pro .pro-grid--5 > li:nth-child(n+9) { display: flex; }
   .tl-pro .pro-grid--5 > li:nth-child(n+10) { display: none; }  /* 9 of 10 */
   .tl-pro .pro-grid--4 { grid-template-columns: repeat(2, 1fr); }
+  .tl-pro .pro-cats--4 { grid-template-columns: repeat(2, 1fr); }
   .tl-pro .pro-trust-row { grid-template-columns: 1fr 1fr; }
   .tl-pro .pro-trust-item:nth-child(odd) { border-left: 0; }
   .tl-pro .pro-trust-item:nth-child(n+3) { border-top: 1px solid var(--pro-line); }

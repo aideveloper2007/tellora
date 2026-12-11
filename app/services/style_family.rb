@@ -73,7 +73,7 @@ class StyleFamily
   # sections, header and footer (pro.css), then the theme's own details (presets/<name>.css)
   PRO_CSS = '/design_engine/pro.css'
   PRESET_CSS = '/design_engine/presets/%s.css'
-  PRO_CSS_VERSION = 2
+  PRO_CSS_VERSION = 3
 
   DEFAULT = 'warm_artisan'
 
