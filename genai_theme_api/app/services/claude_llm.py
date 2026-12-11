@@ -1267,20 +1267,46 @@ Return ONLY this JSON, no markdown, no comments:
         if str(plan.get("store_kind") or "").strip().lower() not in self.STORE_KINDS:
             plan["store_kind"] = "general"
 
-        images: Dict[str, Any] = {}
-        used_ids = set()
+        # Each section photo is looked at by Claude before it is used (see _photos_that_fit)
+        slots = []
         for slot, orientation in self.PLAN_PHOTO_SLOTS:
             section = plan.get(slot) if isinstance(plan.get(slot), dict) else {}
             query = str(section.get("image_query") or "").strip() or str(description)[:40]
+            slots.append((slot, orientation, query))
+
+        async def slot_photos(entry):
+            slot, orientation, query = entry
             try:
-                photos = await self.search_photos(query, count=6, orientation=orientation)
+                return await self.search_photos(query, count=self.PHOTO_CHECK_CANDIDATES + 2, orientation=orientation)
             except Exception as e:
                 logger.warning(f"Photo search failed for {slot} ('{query}'): {e}")
-                photos = []
-            pick = next((p for p in photos if p.get("id") not in used_ids), None) or (photos[0] if photos else None)
+                return []
+
+        found = await asyncio.gather(*(slot_photos(entry) for entry in slots))
+        shop = f"{store_name}: {str(description)[:300]}"
+        checks = await asyncio.gather(*(
+            self._photos_that_fit(
+                photos[:self.PHOTO_CHECK_CANDIDATES + 2],
+                f'the large "{slot}" photo of the home page, searched as "{query}". It must show the things '
+                f"this shop sells, or them being used, as a good-looking real photo",
+                shop)
+            for (slot, _, query), photos in zip(slots, found)
+        ))
+
+        images: Dict[str, Any] = {}
+        used_ids = set()
+        for (slot, _, _), photos, fits in zip(slots, found, checks):
+            if fits is None:
+                # the check could not run: keep the old behaviour, the first unused result
+                ordered = photos
+            else:
+                ordered = fits
+            pick = next((p for p in ordered if p.get("id") not in used_ids), None)
             if pick:
                 used_ids.add(pick.get("id"))
                 images[slot] = pick
+            else:
+                logger.info(f"No fitting photo for the {slot} section")
 
         logger.info(f"Page plan for '{store_name}': kind={plan['store_kind']}, family={plan['family']}, photos={list(images)}")
         return {"plan": plan, "images": images}
@@ -1332,6 +1358,8 @@ Return ONLY this JSON, no markdown, no comments:
                     "page_url": hit.get("pageURL", ""),
                     "query": query,
                     "tags": [t.strip().lower() for t in str(hit.get("tags", "")).split(",") if t.strip()],
+                    # small copy (640 px) that Claude looks at before the photo is used
+                    "thumb": hit.get("webformatURL") or hit.get("largeImageURL") or "",
                 }
                 for hit in hits
                 if hit.get("largeImageURL") or hit.get("webformatURL")
@@ -1348,6 +1376,7 @@ Return ONLY this JSON, no markdown, no comments:
                     "page_url": image.get("page_url", ""),
                     "query": query,
                     "tags": [str(t).strip().lower() for t in (image.get("tags") or []) if str(t).strip()],
+                    "thumb": image.get("thumb") or image.get("preview_url") or image.get("url", ""),
                 }
                 for image in (images or [])
                 if image.get("url")
@@ -1425,80 +1454,235 @@ Return ONLY this JSON, no markdown, no comments:
             return False
         return True
 
-    async def _checked_photo(self, query: str, must: List[str], avoid: List[str], subject: str,
-                             used_ids: set, orientation: str = "all",
-                             context: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
-        """The first unused photo whose tags fit. Tries the full words, then the item word
-        with the store subject ("bicycle light"), then the item word alone. First every
-        search with the store's context words required (tool, electric...), then, only if
-        none fits, the item word alone; the words to avoid always apply."""
-        attempts = [query]
-        if must:
-            attempts.append(f"{subject} {must[0]}".strip())
-            attempts.append(must[0])
-        found: List[List[Dict[str, Any]]] = []
-        seen = set()
-        for attempt in attempts:
-            attempt = " ".join(str(attempt or "").split())
-            if not attempt or attempt in seen:
-                continue
-            seen.add(attempt)
+    # ------------------------------------------------------------------
+    # Photo check: Claude LOOKS at each photo before it is used.
+    # The stock site's tags only narrow the search; they never decide.
+    # ------------------------------------------------------------------
+    PHOTO_CHECK_MODEL = os.getenv("PHOTO_CHECK_MODEL", "claude-haiku-5-5")
+    PHOTO_CHECK_CANDIDATES = 5      # photos shown to Claude per product / category / section
+    PHOTO_CHECK_PARALLEL = 5        # checks running at the same time
+    PHOTO_SEARCH_PARALLEL = 6       # stock searches running at the same time
+    PHOTO_THUMB_MAX_BYTES = 3_500_000
+
+    @staticmethod
+    def _image_type(data: bytes) -> str:
+        if data[:3] == b"\xff\xd8\xff":
+            return "image/jpeg"
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            return "image/png"
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return "image/webp"
+        if data[:6] in (b"GIF87a", b"GIF89a"):
+            return "image/gif"
+        return ""
+
+    def _download_thumb(self, url: str) -> Optional[Dict[str, str]]:
+        """The small copy of a photo as base64, or None when it cannot be fetched."""
+        if not url:
+            return None
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "Tellora/1.0"})
+            with urllib.request.urlopen(request, timeout=15) as response:
+                data = response.read(self.PHOTO_THUMB_MAX_BYTES + 1)
+        except Exception as e:
+            logger.info(f"Photo preview not fetched ({url[:80]}): {e}")
+            return None
+        media_type = self._image_type(data)
+        if not media_type or len(data) > self.PHOTO_THUMB_MAX_BYTES:
+            return None
+        import base64
+        return {"media_type": media_type, "data": base64.b64encode(data).decode("ascii")}
+
+    def _ask_which_fit(self, thumbs: List[Dict[str, str]], wanted: str, shop: str) -> List[int]:
+        """Show Claude the photos and get back the numbers (1-based) of the ones that fit, best first."""
+        content: List[Dict[str, Any]] = []
+        for number, thumb in enumerate(thumbs, 1):
+            content.append({"type": "text", "text": f"Photo {number}:"})
+            content.append({"type": "image", "source": {"type": "base64", **thumb}})
+        content.append({"type": "text", "text": f"""These are stock photos for an online shop.
+The shop: {shop}
+The photo is for: {wanted}
+
+A photo fits ONLY when the main thing in it is clearly that kind of item, as a real photo a shopper would expect.
+It does NOT fit when it shows a different thing that only shares a word or a look, for example:
+a phone charger or a power bank for a power-tool charger, a dinner "charger" plate, a horse bit for a drill bit,
+a car battery or bottles for a tool battery pack, a phone or screen, food, chemicals, toys, a drawing or a logo,
+mostly text, or a scene where the item is too small to see.
+When in doubt, it does not fit.
+
+Reply with ONLY this JSON: {{"fit": [numbers of the photos that fit, best first]}}
+Use an empty list when none fits."""})
+        models = [self.PHOTO_CHECK_MODEL, "claude-haiku-5-5", self.model]
+        last_error = None
+        for model in dict.fromkeys(m for m in models if m):
             try:
-                found.append(await self._pixabay_search(attempt, 20, orientation))
+                response = self.client.messages.create(
+                    model=model, max_tokens=100, messages=[{"role": "user", "content": content}])
+                break
             except Exception as e:
-                logger.warning(f"Photo search failed for '{attempt}': {e}")
-        for strict in ([True, False] if context else [False]):
-            for photos in found:
-                for photo in photos:
-                    if photo.get("id") in used_ids or not photo.get("url"):
-                        continue
-                    if self._photo_fits(photo, must, avoid, subject, context if strict else None):
-                        return photo
-        return None
+                last_error = e
+                if "404" in str(e) or "not_found" in str(e):
+                    continue
+                raise
+        else:
+            raise last_error or Exception("No model for the photo check")
+        answer = self._parse_json(_response_text(response))
+        numbers = answer.get("fit", []) if isinstance(answer, dict) else []
+        result = []
+        for number in numbers:
+            try:
+                number = int(number)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= number <= len(thumbs) and number not in result:
+                result.append(number)
+        return result
+
+    async def _photos_that_fit(self, photos: List[Dict[str, Any]], wanted: str, shop: str,
+                               limit: Optional[asyncio.Semaphore] = None) -> Optional[List[Dict[str, Any]]]:
+        """The photos (from the given ones) that Claude says show `wanted`, best first.
+        An empty list means Claude looked and none fits. None means the check could not run
+        (no preview could be fetched, or the Claude call failed)."""
+        photos = [p for p in photos if p.get("url")]
+        if not photos:
+            return []
+        thumbs = await asyncio.gather(*(asyncio.to_thread(self._download_thumb, p.get("thumb") or p.get("url"))
+                                        for p in photos))
+        shown = [(p, t) for p, t in zip(photos, thumbs) if t]
+        if not shown:
+            return None
+        try:
+            if limit:
+                async with limit:
+                    numbers = await asyncio.to_thread(self._ask_which_fit, [t for _, t in shown], wanted, shop)
+            else:
+                numbers = await asyncio.to_thread(self._ask_which_fit, [t for _, t in shown], wanted, shop)
+        except Exception as e:
+            logger.warning(f"Photo check failed for '{wanted[:60]}': {e}")
+            return None
+        fits = [shown[n - 1][0] for n in numbers]
+        logger.info(f"Photo check '{wanted[:60]}': {len(fits)} of {len(shown)} fit")
+        return fits
+
+    def _photo_candidates(self, found: List[List[Dict[str, Any]]], must: List[str], avoid: List[str],
+                          subject: str, context: Optional[List[str]]) -> List[Dict[str, Any]]:
+        """The photos worth showing Claude, best guess first: tags with the item and the store's
+        context words, then tags with the item, then the rest of the results. Photos tagged with
+        a word to avoid are never shown."""
+        tiers: List[List[Dict[str, Any]]] = [[], [], []]
+        seen = set()
+        for photos in found:
+            for photo in photos:
+                key = photo.get("id") or photo.get("url")
+                if not photo.get("url") or key in seen:
+                    continue
+                seen.add(key)
+                tags = self._tag_words(photo)
+                if any(word in tags for word in list(avoid) + list(self.PHOTO_ALWAYS_AVOID)):
+                    continue
+                if context and self._photo_fits(photo, must, avoid, subject, context):
+                    tiers[0].append(photo)
+                elif self._photo_fits(photo, must, avoid, subject, None):
+                    tiers[1].append(photo)
+                else:
+                    tiers[2].append(photo)
+        return (tiers[0] + tiers[1] + tiers[2])[:self.PHOTO_CHECK_CANDIDATES]
+
+    def _tag_pick(self, found: List[List[Dict[str, Any]]], must: List[str], avoid: List[str], subject: str,
+                  context: Optional[List[str]]) -> List[Dict[str, Any]]:
+        """Only used when the look-check cannot run: photos whose tags fit strictly."""
+        return [p for photos in found for p in photos
+                if p.get("url") and self._photo_fits(p, must, avoid, subject, context or None)]
 
     async def _attach_product_photos(self, products: List[Dict[str, Any]], store_type: str,
                                      subject: str = "", categories: Optional[List[Any]] = None,
                                      context: Optional[List[str]] = None,
                                      avoid_all: Optional[List[str]] = None) -> None:
-        """Give each product a photo of exactly that kind of item (checked by its tags), and each
-        category its own photo for the home page tile. No photo is used twice. A product whose
-        photo cannot be checked gets none: no photo is better than a wrong one."""
-        used_ids: set = set()
+        """Give each product a photo of exactly that kind of item, and each category its own photo
+        for the home page tile. Claude looks at the photos and says which ones fit; no photo is used
+        twice. When none fits, the product gets no photo (the store shows a clean tile): no photo is
+        better than a wrong one."""
+        jobs: List[Dict[str, Any]] = []
         for product in products:
-            pick = await self._checked_photo(product.get("image_search") or store_type,
-                                             product.get("photo_must") or [],
-                                             (product.get("photo_avoid") or []) + list(avoid_all or []),
-                                             subject, used_ids, context=context)
-            if pick:
-                used_ids.add(pick.get("id"))
-                product["image_url"] = pick.get("url", "")
-            else:
-                logger.info(f"No fitting photo for '{product.get('name')}'")
+            must = product.get("photo_must") or []
+            query = product.get("image_search") or store_type
+            attempts = [query] + ([f"{subject} {must[0]}".strip(), must[0]] if must else [])
+            category = str(product.get("category") or "").strip()
+            jobs.append({
+                "kind": "product", "target": product, "attempts": attempts, "must": must,
+                "avoid": list(product.get("photo_avoid") or []) + list(avoid_all or []),
+                "wanted": f'the product "{product.get("name")}"' + (f' (category: {category})' if category else ""),
+            })
 
-        wanted = {}
+        wanted_categories = {}
         for entry in categories or []:
             if isinstance(entry, dict) and str(entry.get("name") or "").strip():
-                wanted[str(entry["name"]).strip().lower()] = entry
+                wanted_categories[str(entry["name"]).strip().lower()] = entry
         category_photos: Dict[str, str] = {}
         for name in dict.fromkeys(str(p.get("category") or "").strip() for p in products):
             if not name:
                 continue
-            entry = wanted.get(name.lower(), {})
+            entry = wanted_categories.get(name.lower(), {})
             query = str(entry.get("image_search") or f"{subject} {name}").strip()
-            must = self._photo_words(entry.get("photo_must"))
+            must = self._photo_words(entry.get("photo_must")) or self._photo_words(name.lower().split())[:2]
             avoid = self._photo_words(entry.get("photo_avoid"))
-            # with no words from Claude, the category's own name must be in the tags
-            if not must:
-                must = self._photo_words(name.lower().split())[:2]
             if not avoid:
                 avoid = sorted({w for p in products if p.get("category") == name for w in (p.get("photo_avoid") or [])})[:5]
-            pick = await self._checked_photo(query, must, list(avoid) + list(avoid_all or []), subject, used_ids,
-                                             context=context)
+            attempts = [query] + ([f"{subject} {must[0]}".strip(), must[0]] if must else [])
+            jobs.append({
+                "kind": "category", "target": name, "attempts": attempts, "must": must,
+                "avoid": list(avoid) + list(avoid_all or []),
+                "wanted": f'the home page tile of the category "{name}": one or more items of that category',
+            })
+
+        # 1. all stock searches, a few at a time
+        search_limit = asyncio.Semaphore(self.PHOTO_SEARCH_PARALLEL)
+        searched: Dict[str, List[Dict[str, Any]]] = {}
+
+        async def search(words: str):
+            async with search_limit:
+                try:
+                    searched[words] = await self._pixabay_search(words, 20, "all")
+                except Exception as e:
+                    logger.warning(f"Photo search failed for '{words}': {e}")
+                    searched[words] = []
+
+        all_words = []
+        for job in jobs:
+            job["attempts"] = list(dict.fromkeys(" ".join(str(a or "").split()) for a in job["attempts"] if str(a or "").strip()))
+            all_words.extend(job["attempts"])
+        await asyncio.gather(*(search(words) for words in dict.fromkeys(all_words)))
+
+        # 2. Claude looks at the best candidates of every product and category
+        shop = f"{store_type}" + (f" (about: {subject})" if subject else "")
+        check_limit = asyncio.Semaphore(self.PHOTO_CHECK_PARALLEL)
+        for job in jobs:
+            job["found"] = [searched.get(words, []) for words in job["attempts"]]
+            job["candidates"] = self._photo_candidates(job["found"], job["must"], job["avoid"], subject, context)
+        checks = await asyncio.gather(*(self._photos_that_fit(job["candidates"], job["wanted"], shop, check_limit)
+                                        for job in jobs))
+
+        # 3. hand out the photos in order, never the same one twice
+        used_ids: set = set()
+        for job, fits in zip(jobs, checks):
+            if fits is None:
+                logger.warning(f"Photo check could not run for {job['wanted'][:60]}; using strict tag match")
+                fits = self._tag_pick(job["found"], job["must"], job["avoid"], subject, context)
+            pick = next((p for p in fits if (p.get("id") or p.get("url")) not in used_ids), None)
+            if not pick and job["kind"] == "category":
+                # a category tile may repeat a checked photo rather than stay empty:
+                # one that fits the category, else the photo of one of its products
+                pick = fits[0] if fits else next(
+                    ({"url": p["image_url"]} for p in products
+                     if str(p.get("category") or "").strip() == job["target"] and p.get("image_url")), None)
             if pick:
-                used_ids.add(pick.get("id"))
-                category_photos[name] = pick.get("url", "")
+                used_ids.add(pick.get("id") or pick.get("url"))
+                if job["kind"] == "product":
+                    job["target"]["image_url"] = pick.get("url", "")
+                else:
+                    category_photos[job["target"]] = pick.get("url", "")
             else:
-                logger.info(f"No fitting photo for category '{name}'")
+                logger.info(f"No fitting photo for {job['wanted'][:80]}")
         for product in products:
             product["category_image_url"] = category_photos.get(str(product.get("category") or "").strip(), "")
 

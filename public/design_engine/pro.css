@@ -163,6 +163,22 @@
 .tl-pro .pro-card-photo { aspect-ratio: 1 !important; margin: 0; border-radius: 0 !important; background: var(--pro-tile); }
 .tl-pro .pro-card-photo img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s; }
 .tl-pro .pro-card:hover .pro-card-photo img { transform: scale(1.04); }
+
+/* ---- no fitting photo: a clean tile in the theme colours, never a wrong photo ---- */
+.tl-pro .tl-photo-empty.pro-card-photo, .tl-pro .tl-photo-empty.pro-cat-photo, .tl-pro .tl-photo-empty.pro-offer-photo {
+  display: grid; place-items: center; padding: 1rem; text-align: center;
+  background: repeating-linear-gradient(135deg, var(--pro-tile) 0 14px, color-mix(in srgb, var(--pro-accent) 12%, var(--pro-tile)) 14px 28px);
+}
+.tl-pro .tl-photo-empty .tl-photo-label {
+  position: static; padding: 0.55rem 0.8rem; max-width: 85%; border-radius: var(--pro-r);
+  background: var(--pro-card); color: var(--pro-ink); box-shadow: 0 1px 0 var(--pro-line);
+  font-family: var(--de-display); text-transform: var(--de-head-case, uppercase); letter-spacing: 0.03em;
+  font-size: 0.95rem; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.tl-pro .tl-photo-empty.pro-hero-photo, .tl-pro .tl-photo-empty.pro-band-photo {
+  background: repeating-linear-gradient(135deg, var(--pro-deep-2) 0 18px, var(--pro-deep-3) 18px 36px);
+}
+.tl-pro .tl-photo-empty.pro-hero-photo .tl-photo-label, .tl-pro .tl-photo-empty.pro-band-photo .tl-photo-label { display: none; }
 .tl-pro .pro-tags { position: absolute; top: 0.6rem; left: 0.6rem; display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; pointer-events: none; }
 .tl-pro .pro-tag { font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; line-height: 1.3; padding: 0.15rem 0.5rem; border-radius: 4px; }
 .tl-pro .pro-tag--sale { background: var(--pro-sale); color: #ffffff; }
