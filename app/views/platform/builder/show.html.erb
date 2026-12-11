@@ -328,6 +328,8 @@
             // Page change done right away (sections, products, words)
             if (!data.theme_id) {
               if (!data.applied) return finish(working, true, data.message || 'Nothing needed to change.');
+              // Colours or fonts changed in the chat: the Design panel shows them too
+              if (data.design) { design = data.design; designState = 'own'; renderPanel(); }
               frameWrap.classList.add('is-updating');
               frame.addEventListener('load', function onLoad() {
                 frame.removeEventListener('load', onLoad);

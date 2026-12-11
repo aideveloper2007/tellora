@@ -38,7 +38,7 @@
 .tl-pro .pro-h1, .tl-pro .pro-h2, .tl-pro .pro-h3, .pro-btn, .tl-pro .pro-kicker, .pro-more, .tl-pro .pro-tag, .tl-pro .pro-price, .pro-nav-all, .tl-pro .pro-cat strong, .pro-footer h3 {
   font-family: var(--de-display); text-transform: var(--de-head-case, uppercase); letter-spacing: 0.02em;
 }
-.tl-pro .pro-h1 { font-weight: 800; font-size: clamp(2.5rem, 5.2vw, 4.4rem); line-height: 0.95; margin: 0.6rem 0 0; color: inherit; }
+.tl-pro .pro-h1 { font-weight: 800; font-size: clamp(2.2rem, 3.9vw, 3.5rem); line-height: 0.98; max-width: 14ch; margin: 0.6rem 0 0; color: inherit; }
 .tl-pro .pro-h1 span { color: var(--pro-accent); }
 .tl-pro .pro-h2 { font-weight: 800; font-size: clamp(1.75rem, 3vw, 2.3rem); line-height: 1; margin: 0; color: inherit; position: relative; padding-left: 1rem; }
 .tl-pro .pro-h2::before { content: ''; position: absolute; left: 0; top: 0.08em; bottom: 0.08em; width: 5px; border-radius: 2px; background: var(--pro-accent); }
@@ -93,9 +93,9 @@
 .tl-pro .pro-hero-grid { display: grid; grid-template-columns: 2.1fr 1fr; gap: 1rem; }
 .tl-pro .pro-hero-grid--solo { grid-template-columns: 1fr; }
 .tl-pro .pro-hero-main { position: relative; overflow: hidden; border-radius: var(--pro-r-card); background: var(--pro-deep); color: var(--pro-on-deep);
-  display: grid; grid-template-columns: 1.05fr 1fr; min-height: 31rem; }
+  display: grid; grid-template-columns: 1.05fr 1fr; min-height: 28rem; max-height: 34rem; }
 .tl-pro .pro-hero-text { position: relative; z-index: 2; align-self: center; padding: clamp(2rem, 4vw, 3.5rem); }
-.tl-pro .pro-hero-text .pro-lede { color: var(--pro-on-deep-soft); }
+.tl-pro .pro-hero-text .pro-lede { color: var(--pro-on-deep-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tl-pro .pro-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
 .tl-pro .pro-hero-text .pro-btn-line { color: var(--pro-on-deep); }
 .tl-pro .pro-hero-media { position: relative; min-height: 18rem; }
@@ -152,6 +152,9 @@
 
 /* ---- product cards ---- */
 .tl-pro .pro-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; }
+/* as many across as fill every row: 10 -> 5 across, 8 -> 4, 6 or 9 -> 3 (_section_products) */
+.tl-pro .pro-grid--4 { grid-template-columns: repeat(4, 1fr); }
+.tl-pro .pro-grid--3 { grid-template-columns: repeat(3, 1fr); }
 .tl-pro .pro-card { position: relative; display: flex; flex-direction: column; background: var(--pro-card); border: 1px solid var(--pro-line);
   border-radius: var(--pro-r-card); overflow: hidden; transition: border-color 0.15s, box-shadow 0.15s; }
 .tl-pro .pro-card:hover { border-color: color-mix(in srgb, var(--pro-ink) 25%, transparent); box-shadow: 0 10px 28px rgba(21, 23, 26, 0.08); }
@@ -166,7 +169,9 @@
 .tl-pro .pro-tag--dark { background: #15171a; color: #ffffff; }
 .tl-pro .pro-card-wish { position: absolute; top: 0.5rem; right: 0.5rem; }
 .tl-pro .pro-card-wish button, .tl-pro .pro-card-wish a { width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #ffffff !important; border: 1px solid var(--pro-line) !important;
-  display: grid !important; place-items: center; color: #15171a; }
+  display: grid; place-items: center; color: #15171a; }
+/* Spree's wishlist has two buttons (add / remove); only the one not hidden shows */
+.tl-pro .pro-card-wish .hidden { display: none !important; }
 .tl-pro .pro-card-body { display: flex; flex-direction: column; flex: 1; padding: 0.9rem 1rem 1rem; }
 .tl-pro .pro-card-meta { margin: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--pro-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -217,11 +222,18 @@
 .tl-pro .tl-section h2, .tl-pro .tl-head h2 { font-family: var(--de-display); text-transform: uppercase; }
 
 /* ---- newsletter (Spree's section) ---- */
-.section-newsletter > div { background: var(--pro-deep-2) !important; color: var(--pro-on-deep) !important; }
-.section-newsletter h2, .section-newsletter .block-heading { color: var(--pro-on-deep) !important; font-family: var(--de-display) !important; text-transform: uppercase; }
-.section-newsletter .block-text, .section-newsletter .text-sm { color: var(--pro-on-deep-soft) !important; }
-.section-newsletter form .relative { border-color: transparent !important; background: #ffffff !important; }
-.section-newsletter input[type="email"] { color: #15171a !important; }
+.section-newsletter > div { --section-background: var(--pro-deep-2) !important; --section-color: var(--pro-on-deep) !important;
+  background: var(--pro-deep-2) !important; color: var(--pro-on-deep) !important; border-top: 0 !important; padding-top: 3rem !important; padding-bottom: 3rem !important; }
+.section-newsletter .bg-accent { background-color: #ffffff !important; }
+/* Spree's heading, text and form blocks carry their own background and width: one band */
+.section-newsletter .page-container > *, .section-newsletter .page-container > * > div { background: transparent !important; width: auto !important; max-width: none; margin-left: auto !important; margin-right: auto !important; }
+.section-newsletter .page-container > form, .section-newsletter form > div { width: 100% !important; background: transparent !important; }
+.section-newsletter h2 { color: var(--pro-on-deep) !important; font-family: var(--de-display) !important; text-transform: var(--de-head-case, uppercase); font-weight: 800 !important; font-size: clamp(1.6rem, 3vw, 2.1rem) !important; padding-bottom: 0.4rem !important; }
+.section-newsletter h2 *, .section-newsletter .page-container > div:not(form) * { color: inherit !important; }
+.section-newsletter .page-container > div { color: var(--pro-on-deep-soft) !important; padding-bottom: 1.5rem !important; }
+.section-newsletter form .relative { width: 100% !important; max-width: 30rem; margin: 0 auto; background: #ffffff !important; border-radius: var(--pro-r); overflow: hidden; }
+.section-newsletter input[type="email"] { color: #15171a !important; background: #ffffff !important; border: 0 !important; height: 3.25rem; }
+.section-newsletter input[type="submit"] { background: var(--pro-accent) !important; color: var(--pro-on-accent) !important; border: 0 !important; border-radius: 0 !important; font-family: var(--de-display); text-transform: var(--de-head-case, uppercase); font-weight: 700; letter-spacing: 0.05em; padding: 0 1.5rem !important; }
 
 /* ---- footer (page_sections/_footer.html.erb, Tools branch) ---- */
 .pro-footer { background: var(--pro-deep); color: var(--pro-on-deep-soft); border-top: 3px solid var(--pro-accent); font-size: 0.9rem; }
@@ -246,8 +258,8 @@
 
 /* ---- tablet ---- */
 @media (max-width: 1180px) {
-  .tl-pro .pro-grid { grid-template-columns: repeat(4, 1fr); }
-  .tl-pro .pro-grid > li:nth-child(n+9) { display: none; }   /* full rows only: 8 of 10 */
+  .tl-pro .pro-grid--5 { grid-template-columns: repeat(4, 1fr); }
+  .tl-pro .pro-grid--5 > li:nth-child(n+9) { display: none; }   /* full rows only: 8 of 10 */
   .tl-pro .pro-cats, .tl-pro .pro-cats--5, .tl-pro .pro-cats--4 { grid-template-columns: repeat(3, 1fr); }
   .tl-pro .pro-hero-grid { grid-template-columns: 1fr; }
   .tl-pro .pro-hero-side { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
@@ -256,9 +268,10 @@
   .pro-nav .menu-item, .pro-nav .header--nav-link { padding: 0.5rem 0.6rem !important; font-size: 0.88rem !important; }
 }
 @media (max-width: 960px) {
-  .tl-pro .pro-grid { grid-template-columns: repeat(3, 1fr); }
-  .tl-pro .pro-grid > li:nth-child(n+9) { display: flex; }
-  .tl-pro .pro-grid > li:nth-child(n+10) { display: none; }  /* 9 of 10 */
+  .tl-pro .pro-grid--5 { grid-template-columns: repeat(3, 1fr); }
+  .tl-pro .pro-grid--5 > li:nth-child(n+9) { display: flex; }
+  .tl-pro .pro-grid--5 > li:nth-child(n+10) { display: none; }  /* 9 of 10 */
+  .tl-pro .pro-grid--4 { grid-template-columns: repeat(2, 1fr); }
   .tl-pro .pro-trust-row { grid-template-columns: 1fr 1fr; }
   .tl-pro .pro-trust-item:nth-child(odd) { border-left: 0; }
   .tl-pro .pro-trust-item:nth-child(n+3) { border-top: 1px solid var(--pro-line); }
@@ -286,8 +299,8 @@
   .tl-pro .pro-cats, .tl-pro .pro-cats--5, .tl-pro .pro-cats--4, .tl-pro .pro-cats--3 { grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
   .tl-pro .pro-cat { padding: 0.6rem 0.6rem 0.8rem; }
   .tl-pro .pro-cat strong { font-size: 1.05rem; }
-  .tl-pro .pro-grid { grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
-  .tl-pro .pro-grid > li:nth-child(n+9) { display: flex; }
+  .tl-pro .pro-grid, .tl-pro .pro-grid--3, .tl-pro .pro-grid--4, .tl-pro .pro-grid--5 { grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
+  .tl-pro .pro-grid--5 > li:nth-child(n+9) { display: flex; }
   .tl-pro .pro-card-body { padding: 0.7rem 0.75rem 0.8rem; }
   .tl-pro .pro-card-title { font-size: 0.875rem; }
   .tl-pro .pro-specs span:nth-child(n+3) { display: none; }

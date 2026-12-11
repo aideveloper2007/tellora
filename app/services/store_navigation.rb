@@ -127,7 +127,7 @@ class StoreNavigation
       section = announcement_section(theme)
       return false unless section
 
-      clean = ActionController::Base.helpers.strip_tags(text.to_s).squish.truncate(TEXT_MAX, separator: ' ')
+      clean = plain_text(text).truncate(TEXT_MAX, separator: ' ')
       return false if clean == announcement(theme)
 
       section.text = ERB::Util.html_escape(clean)
@@ -191,7 +191,27 @@ class StoreNavigation
       Rails.logger.warn("[StoreNavigation] menu not copied: #{e.class} - #{e.message}")
     end
 
+    # Menu labels saved before plain_text existed show "Cakes &amp; Cupcakes": put the
+    # "&" (and other characters) back. Returns the number of labels fixed.
+    def fix_escaped_labels!(theme)
+      section = header(theme)
+      return 0 unless section
+
+      section.links.to_a.count do |link|
+        fixed = plain_text(link.label)
+        next false if fixed == link.label.to_s
+
+        link.update!(label: fixed)
+      end
+    end
+
     private
+
+    # Text without HTML tags, with "&", "<", quotes as real characters (strip_tags gives
+    # "&amp;", which the page would show as "&amp;" after escaping it again)
+    def plain_text(value)
+      CGI.unescapeHTML(ActionController::Base.helpers.strip_tags(value.to_s)).squish
+    end
 
     NEWSLETTER_DEFAULT_HEADING = 'Subscribe to our newsletter'
     NEWSLETTER_DEFAULT_TEXT = 'Thank you for choosing us as your trusted online shopping destination.'
@@ -263,7 +283,7 @@ class StoreNavigation
         kind = item['kind'].to_s
         next unless KINDS.include?(kind)
 
-        label = ActionController::Base.helpers.strip_tags(item['label'].to_s).squish.truncate(LABEL_MAX)
+        label = plain_text(item['label']).truncate(LABEL_MAX)
         case kind
         when 'shop_all', 'blog'
           page = theme.pages.find_by(type: PAGE_TYPES[kind])

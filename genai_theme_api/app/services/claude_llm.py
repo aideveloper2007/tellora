@@ -1099,8 +1099,16 @@ Photo words (we search a free stock photo site, so use plain everyday English):
 Also give one photo search for each category (a photo for the category tile on the home page):
 - categories: [{{"name": "...", "image_search": "2-4 words", "photo_must": ["..."], "photo_avoid": ["..."]}}]
 
+Store-wide photo words:
+- photo_context: 4-8 single lowercase words that a right photo for THIS store would be tagged with
+  (power tools store: ["tool", "tools", "drill", "power", "electric", "workshop", "battery", "construction"])
+- photo_avoid_all: 4-8 single lowercase words of photos that are always wrong for this store, even when
+  a product word matches (power tools store: ["food", "dessert", "plate", "kitchen", "cake", "toy", "car"];
+  a "charger" can be a dinner plate, a "bit" can be a horse bit)
+
 Return ONLY JSON in this shape, no markdown:
 {{"subject": "one lowercase word for what the whole store is about, e.g. bicycle",
+  "photo_context": ["..."], "photo_avoid_all": ["..."],
   "products": [{{"name": "...", "description": "...", "price": 19.99, "category": "...", "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}],
   "categories": [{{"name": "...", "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}]}}"""
 
@@ -1110,6 +1118,8 @@ Return ONLY JSON in this shape, no markdown:
         raw_products = data.get("products", []) if isinstance(data, dict) else data
         raw_categories = data.get("categories", []) if isinstance(data, dict) else []
         subject = self._photo_word(data.get("subject")) if isinstance(data, dict) else ""
+        context = self._photo_words((data.get("photo_context") if isinstance(data, dict) else None), 8)
+        avoid_all = self._photo_words((data.get("photo_avoid_all") if isinstance(data, dict) else None), 8)
 
         products: List[Dict[str, Any]] = []
         for item in (raw_products or [])[:count]:
@@ -1135,7 +1145,7 @@ Return ONLY JSON in this shape, no markdown:
 
         # One checked photo per product and one per category, never the same photo twice
         if products:
-            await self._attach_product_photos(products, store_type, subject, raw_categories)
+            await self._attach_product_photos(products, store_type, subject, raw_categories, context, avoid_all)
 
         for product in products:
             product.pop("photo_must", None)
@@ -1378,11 +1388,11 @@ Return ONLY this JSON, no markdown, no comments:
         return word if word.replace("-", "").isalpha() and len(word) <= 30 else ""
 
     @classmethod
-    def _photo_words(cls, values: Any) -> List[str]:
+    def _photo_words(cls, values: Any, limit: int = 5) -> List[str]:
         if isinstance(values, str):
             values = values.replace(",", " ").split()
         words = [cls._photo_word(v) for v in (values or []) if not isinstance(v, (dict, list))]
-        return list(dict.fromkeys(w for w in words if w))[:5]
+        return list(dict.fromkeys(w for w in words if w))[:limit]
 
     @staticmethod
     def _tag_words(photo: Dict[str, Any]) -> set:
@@ -1392,28 +1402,41 @@ Return ONLY this JSON, no markdown, no comments:
             words.update(tag.split())
         return words
 
-    def _photo_fits(self, photo: Dict[str, Any], must: List[str], avoid: List[str], subject: str = "") -> bool:
+    @staticmethod
+    def _has_word(tags: set, words: List[str]) -> bool:
+        # "lights" or "helmets" in the tags count for "light" or "helmet"
+        return any(w in tags or f"{w}s" in tags or (w.endswith("s") and w[:-1] in tags) for w in words)
+
+    def _photo_fits(self, photo: Dict[str, Any], must: List[str], avoid: List[str], subject: str = "",
+                    context: Optional[List[str]] = None) -> bool:
         """True when the photo's tags name the item (or, with no item words, the store's
-        subject) and nothing it must not show."""
+        subject), nothing it must not show, and, when context words are given, also one of
+        them (a "charger" photo must also be tagged tool / electric / battery..., so a
+        dinner "charger plate" is refused)."""
         tags = self._tag_words(photo)
         if not tags:
             return False
         if any(word in tags for word in list(avoid) + list(self.PHOTO_ALWAYS_AVOID)):
             return False
         wanted = must or ([subject] if subject else [])
-        if not wanted:
-            return True
-        # "lights" or "helmets" in the tags count for "light" or "helmet"
-        return any(word in tags or f"{word}s" in tags or (word.endswith("s") and word[:-1] in tags) for word in wanted)
+        if wanted and not self._has_word(tags, wanted):
+            return False
+        if context and not self._has_word(tags, list(context) + ([subject] if subject else [])):
+            return False
+        return True
 
     async def _checked_photo(self, query: str, must: List[str], avoid: List[str], subject: str,
-                             used_ids: set, orientation: str = "all") -> Optional[Dict[str, Any]]:
-        """The first unused photo for the query whose tags fit. Tries the full words, then
-        the item word with the store subject ("bicycle light"), then the item word alone."""
+                             used_ids: set, orientation: str = "all",
+                             context: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+        """The first unused photo whose tags fit. Tries the full words, then the item word
+        with the store subject ("bicycle light"), then the item word alone. First every
+        search with the store's context words required (tool, electric...), then, only if
+        none fits, the item word alone; the words to avoid always apply."""
         attempts = [query]
         if must:
             attempts.append(f"{subject} {must[0]}".strip())
             attempts.append(must[0])
+        found: List[List[Dict[str, Any]]] = []
         seen = set()
         for attempt in attempts:
             attempt = " ".join(str(attempt or "").split())
@@ -1421,27 +1444,31 @@ Return ONLY this JSON, no markdown, no comments:
                 continue
             seen.add(attempt)
             try:
-                photos = await self._pixabay_search(attempt, 20, orientation)
+                found.append(await self._pixabay_search(attempt, 20, orientation))
             except Exception as e:
                 logger.warning(f"Photo search failed for '{attempt}': {e}")
-                photos = []
-            for photo in photos:
-                if photo.get("id") in used_ids or not photo.get("url"):
-                    continue
-                if self._photo_fits(photo, must, avoid, subject):
-                    return photo
+        for strict in ([True, False] if context else [False]):
+            for photos in found:
+                for photo in photos:
+                    if photo.get("id") in used_ids or not photo.get("url"):
+                        continue
+                    if self._photo_fits(photo, must, avoid, subject, context if strict else None):
+                        return photo
         return None
 
     async def _attach_product_photos(self, products: List[Dict[str, Any]], store_type: str,
-                                     subject: str = "", categories: Optional[List[Any]] = None) -> None:
+                                     subject: str = "", categories: Optional[List[Any]] = None,
+                                     context: Optional[List[str]] = None,
+                                     avoid_all: Optional[List[str]] = None) -> None:
         """Give each product a photo of exactly that kind of item (checked by its tags), and each
         category its own photo for the home page tile. No photo is used twice. A product whose
         photo cannot be checked gets none: no photo is better than a wrong one."""
         used_ids: set = set()
         for product in products:
             pick = await self._checked_photo(product.get("image_search") or store_type,
-                                             product.get("photo_must") or [], product.get("photo_avoid") or [],
-                                             subject, used_ids)
+                                             product.get("photo_must") or [],
+                                             (product.get("photo_avoid") or []) + list(avoid_all or []),
+                                             subject, used_ids, context=context)
             if pick:
                 used_ids.add(pick.get("id"))
                 product["image_url"] = pick.get("url", "")
@@ -1465,7 +1492,8 @@ Return ONLY this JSON, no markdown, no comments:
                 must = self._photo_words(name.lower().split())[:2]
             if not avoid:
                 avoid = sorted({w for p in products if p.get("category") == name for w in (p.get("photo_avoid") or [])})[:5]
-            pick = await self._checked_photo(query, must, avoid, subject, used_ids)
+            pick = await self._checked_photo(query, must, list(avoid) + list(avoid_all or []), subject, used_ids,
+                                             context=context)
             if pick:
                 used_ids.add(pick.get("id"))
                 category_photos[name] = pick.get("url", "")

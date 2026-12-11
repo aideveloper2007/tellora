@@ -23,8 +23,12 @@
       </div>
       <% if link_label.present? %><a class="pro-more" href="<%= link %>"><%= link_label %> <%= tl_icon('arrow') %></a><% end %>
     </div>
-    <ul class="pro-grid">
-      <% products.each do |product| %>
+    <%# as many across as fill every row: 10 -> 5, 8 -> 4, 6 or 9 -> 3; extra cards left out %>
+    <% count = products.size %>
+    <% across = [5, 4, 3].find { |n| count >= n && (count % n).zero? } || (count >= 8 ? 4 : [count, 4].min) %>
+    <% shown = count > across ? products.first(count - count % across) : products %>
+    <ul class="pro-grid pro-grid--<%= across %>">
+      <% shown.each do |product| %>
         <% url = spree.product_path(product) %>
         <% sale = tl_sale_label(product) %>
         <% was = tl_compare_price(product) %>

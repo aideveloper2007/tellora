@@ -112,13 +112,14 @@ module Platform
       return render(json: { error: 'A change is already in progress. Please wait for it to finish.' }, status: :conflict) if @build.pending_theme_api_id.present?
 
       feedback = feedback[0, 500]
-      # Page changes (sections, product counts, words) are done here in seconds;
-      # colours, fonts and mood go to the design AI as before.
+      # Page changes (sections, product counts, words) are done here in seconds, and so are
+      # colours and fonts of a store with a design of its own; for other stores colours,
+      # fonts and mood go to the design AI as before.
       edit = page_edit(feedback)
       if edit && edit[:kind] != 'design'
         design_request = edit[:design_request]
         unless design_request
-          return render json: { applied: edit[:changed], message: edit[:reply] }
+          return render json: { applied: edit[:changed], message: edit[:reply], design: edit[:design] }.compact
         end
 
         theme_id = start_refinement(design_request)

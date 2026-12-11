@@ -480,6 +480,7 @@ class PageEditRequest(BaseModel):
     menu_editable: bool = True                           # False: the menu was built in the admin page builder
     announcement: str = Field("", max_length=500)        # the top bar's words now ('' = hidden)
     header_layout: str = Field("logo-centered", max_length=30)  # where the logo sits now
+    design: dict = Field(default_factory=dict)           # the store's colours and fonts now (own designs only)
 
 
 @router.post(
@@ -494,6 +495,7 @@ async def page_edit(request: PageEditRequest):
             request.request, request.store_name, request.description, request.sections,
             request.texts, request.categories, request.product_count,
             request.menu, request.menu_editable, request.announcement, request.header_layout,
+            request.design,
         )
     except Exception as e:
         logger.error(f"Page edit failed: {e}", exc_info=True)
