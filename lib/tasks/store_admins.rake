@@ -23,12 +23,13 @@ namespace :stores do
 
       Apartment::Tenant.switch(code) do
         removed = StoreAdmins.remove_demo!
-        admin = StoreAdmins.add_default!(host)
-        puts "#{code}: #{admin.email} ready, demo admin removed: #{removed}"
+        tenant_store = Spree::Store.find_by(id: store.id) || store
+        admin = StoreAdmins.add_default!(host, tenant_store)
+        ok = admin.valid_password?(StoreAdmins::DEFAULT_PASSWORD) && admin.spree_admin?(tenant_store)
+        puts "#{code}: #{admin.email} #{ok ? 'can log in to admin' : 'CHECK: no admin access or password changed'}, demo admin removed: #{removed}"
       end
     rescue StandardError => e
       puts "#{code}: FAILED - #{e.class}: #{e.message}"
     end
   end
 end
-

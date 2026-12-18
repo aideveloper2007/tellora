@@ -100,7 +100,7 @@ class StoreProvisioner
   # the login sent to the customer (see StoreAdmins)
   def add_default_admin(store)
     host = URI.parse(@build.store_url.to_s).host.presence || store.url.to_s
-    StoreAdmins.add_default!(host)
+    StoreAdmins.add_default!(host, Spree::Store.find_by(id: store.id) || store)
   end
 
   # Spree's seed data adds a demo admin (spree@example.com / spree123) that anyone could

@@ -2,7 +2,7 @@
 
 # Admin logins inside a store (call these inside Apartment::Tenant.switch(store code)).
 #
-#   add_default!(host)  -> "admin@<store address>" (e.g. admin@shaaranga.tellora.store) with the
+#   add_default!(host, store) -> "admin@<store address>" (e.g. admin@shaaranga.tellora.store) with the
 #                          default password, sent to the customer, who changes it later.
 #                          An existing one is left as it is, so a changed password is never reset.
 #   remove_demo!        -> removes Spree's demo admin (spree@example.com), so no store shows
@@ -15,8 +15,10 @@ class StoreAdmins
     "admin@#{host.to_s.strip.downcase}"
   end
 
-  def self.add_default!(host)
+  # store: the store this login manages (Spree gives admin rights per store)
+  def self.add_default!(host, store)
     raise ArgumentError, 'Store address missing for the default admin' if host.blank?
+    raise ArgumentError, 'Store missing for the default admin' unless store
 
     email = default_email(host)
     user = Spree.user_class.find_by(email: email)
@@ -26,8 +28,8 @@ class StoreAdmins
       user.save!
     end
 
-    admin_role = Spree::Role.find_or_create_by!(name: 'admin')
-    user.spree_roles << admin_role unless user.spree_roles.include?(admin_role)
+    admin_role = Spree::Role.find_or_create_by!(name: Spree::Role::ADMIN_ROLE)
+    Spree::RoleUser.find_or_create_by!(role: admin_role, user: user, resource: store)
     user
   end
 
