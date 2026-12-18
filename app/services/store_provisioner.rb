@@ -2,7 +2,8 @@
 
 # Builds a complete store for a StoreBuild, step by step:
 #
-#   store    -> store record (public schema), its own tenant schema, Spree seed data, admin user
+#   store    -> store record (public schema), its own tenant schema, Spree seed data, the owner's
+#               admin login, the default admin@<store address> login (StoreAdmins)
 #   import   -> only for "Move my store": the design copied from their live store (SiteMove),
 #               rebuilt from the owner's screenshots (ScreenshotImport), or their brand read
 #               from their store address (SiteImport)
@@ -16,7 +17,6 @@ class StoreProvisioner
   THEME_TIMEOUT = 5 * 60 # seconds
   THEME_POLL_EVERY = 3   # seconds
   STORE_TYPE_MAX = 190   # the sample-products API accepts at most 200 characters
-  DEMO_ADMIN_EMAIL = 'spree@example.com' # created by Spree's seed data with the public password "spree123"
 
   def initialize(build)
     @build = build
@@ -55,6 +55,7 @@ class StoreProvisioner
     Apartment::Tenant.switch(code) do
       Spree::Core::Engine.load_seed unless Spree::Role.exists?(name: 'admin')
       user_id = find_or_create_admin.id
+      add_default_admin(store)
       remove_demo_admin
     end
 
@@ -95,14 +96,19 @@ class StoreProvisioner
     user
   end
 
-  # Spree's seed data adds a demo admin (spree@example.com / spree123) that anyone could
-  # log in with. The owner has their own admin login, so the demo one is removed.
-  def remove_demo_admin
-    return if @build.email.to_s.casecmp(DEMO_ADMIN_EMAIL).zero?
+  # admin@<store address> (e.g. admin@shaaranga.tellora.store) with the default password,
+  # the login sent to the customer (see StoreAdmins)
+  def add_default_admin(store)
+    host = URI.parse(@build.store_url.to_s).host.presence || store.url.to_s
+    StoreAdmins.add_default!(host)
+  end
 
-    [Spree.user_class, Spree.admin_user_class].uniq.each do |klass|
-      klass.where(email: DEMO_ADMIN_EMAIL).find_each(&:destroy!)
-    end
+  # Spree's seed data adds a demo admin (spree@example.com / spree123) that anyone could
+  # log in with. The store has its own admin logins, so the demo one is removed.
+  def remove_demo_admin
+    return if StoreAdmins::DEMO_EMAILS.include?(@build.email.to_s.downcase)
+
+    StoreAdmins.remove_demo!
   rescue StandardError => e
     log "Demo admin not removed: #{e.class} - #{e.message}"
   end
