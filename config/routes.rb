@@ -38,6 +38,13 @@ Rails.application.routes.draw do
     get '/collections/:handle',                         to: 'platform/legacy_links#category'
     get '/product/:handle',                             to: redirect('/products/%{handle}')
     get '/product-category/*path',                      to: 'platform/legacy_links#category', format: false
+
+    # Shopify customer account addresses -> ours (copied headers link to these)
+    get '/account/login',                               to: redirect('/user/sign_in')
+    get '/account/register',                            to: redirect('/user/sign_up')
+    get '/account/recover',                             to: redirect('/user/password/new')
+    # Shopify blog addresses -> our blog
+    get '/blogs(/*path)',                               to: redirect('/posts'), format: false
   end
 
   # On each STORE's own address (never the platform domain):
