@@ -1,666 +1,501 @@
 <% preview_domain = TenantResolver.platform_domains.first || request.host %>
-<% plans = TelloraPlans.plans %>
-<% currency_keys = TelloraPlans.currencies.keys %>
+<% trial = TelloraPlans.trial_months %>
+<% billing = TelloraPlans.billing_months %>
 <% content_for :head do %>
 <style>
-  /* ---------- shared ---------- */
-  .section { padding: clamp(4rem, 8vw, 5.5rem) 0; }
-  .section-white { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .section-dark { background: var(--ink); color: var(--text-dark); }
-  .kicker { font-size: .8rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ember-text); }
-  .section-dark .kicker { color: #fdba74; }
-  .section h2 { margin-top: .6rem; font-size: clamp(1.9rem, 1.4rem + 1.9vw, 2.75rem); line-height: 1.08; font-weight: 800; letter-spacing: -.03em; max-width: 46rem; }
-  .intro { margin-top: 1rem; font-size: 1.05rem; line-height: 1.6; color: var(--muted); max-width: 40rem; }
-  .section-dark .intro { color: var(--muted-dark); }
-  .tick { display: flex; gap: .55rem; align-items: center; }
-  .tick svg { flex: none; width: 1rem; height: 1rem; stroke: var(--ember-text); fill: none; stroke-width: 2; }
-  .section-dark .tick svg { stroke: #fdba74; }
+  .lp .ic { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .lp .ic-s { width: 16px; height: 16px; }
+  .lp .kick { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--action); }
+  .lp h1, .lp h2, .lp h3 { letter-spacing: -.02em; }
 
-  /* ---------- hero ---------- */
-  .hero { padding: clamp(3rem, 7vw, 4.5rem) 0 clamp(3.5rem, 7vw, 5.5rem); }
-  .hero > .wrap { display: flex; flex-wrap: wrap; gap: clamp(2rem, 5vw, 3.5rem); align-items: center; }
-  .hero-copy { flex: 1 1 28rem; min-width: 0; }
-  .eyebrow { display: inline-flex; align-items: center; gap: .6rem; padding: .35rem .9rem .35rem .35rem; border-radius: 999px; background: var(--mist); border: 1px solid var(--line); font-size: .82rem; color: var(--ink-soft); }
-  .eyebrow b { background: var(--ember); color: var(--ink); font-weight: 600; padding: .18rem .55rem; border-radius: 999px; font-size: .75rem; }
-  .hero h1 { margin-top: 1.2rem; font-size: clamp(2.3rem, 1.5rem + 2.6vw, 3.5rem); line-height: 1.04; font-weight: 800; letter-spacing: -.035em; }
-  .hero h1 em { font-style: normal; color: var(--ember-text); }
-  .lede { margin-top: 1.2rem; font-size: 1.05rem; line-height: 1.6; color: var(--muted); max-width: 33rem; }
-  .hero-points { margin: 1.7rem 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; font-size: .9rem; color: var(--ink-soft); }
-  .hero .flash { margin: 1.4rem 0 0; }
+  /* hero */
+  .hero { background: radial-gradient(1200px 600px at 80% 0%, #ffe4cf 0, transparent 60%), radial-gradient(700px 500px at 0% 30%, #fff0e3 0, transparent 60%); padding-bottom: 70px; }
+  .hero-g { display: grid; grid-template-columns: 520px minmax(0, 1fr); gap: 56px; align-items: center; padding-top: 40px; }
+  .pill { display: inline-flex; align-items: center; gap: .5rem; background: #fff; border: 1px solid #f6d9c3; color: #a8460f; font-weight: 600; font-size: 14px; padding: .45rem .95rem; border-radius: 999px; }
+  .pill b { background: var(--action); color: #fff; border-radius: 999px; padding: .1rem .55rem; font-size: 12px; }
+  .hero h1 { font-size: 60px; line-height: 1.04; font-weight: 800; margin: 22px 0 20px; }
+  .hero h1 span { background: linear-gradient(90deg, var(--ember), #ff9442); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: 19px; line-height: 1.55; color: var(--muted); }
+  .ticks { display: flex; flex-direction: column; gap: .7rem; margin: 26px 0 32px; font-size: 16px; font-weight: 500; }
+  .ticks div { display: flex; gap: .65rem; align-items: center; }
+  .ticks svg { width: 22px; height: 22px; flex: none; }
+  .cta { display: flex; gap: 14px; flex-wrap: wrap; }
+  .cta .button { height: 52px; font-size: 16px; padding: 0 1.6rem; }
+  .note { margin-top: 18px; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; }
+  .note span { display: flex; align-items: center; gap: .4rem; }
+  .note svg { width: 16px; height: 16px; stroke: var(--live); }
+  .hero .flash { margin: 18px 0 0; }
 
-  /* the start card: two tabs */
-  .start { flex: 1 1 29rem; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: .6rem; box-shadow: 0 40px 80px -40px rgba(249,115,22,.30); scroll-margin-top: 6rem; }
-  .start-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; background: #fbefe3; border-radius: 16px; padding: .35rem; }
-  .start-tab { text-align: left; cursor: pointer; border: 0; border-radius: 12px; padding: .7rem .9rem; min-height: 2.75rem; font: inherit; line-height: 1.3; background: transparent; color: var(--ink-soft); transition: background .15s; }
-  .start-tab b { display: block; font-weight: 600; font-size: .94rem; }
-  .start-tab span { display: block; margin-top: .1rem; font-size: .78rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .start-tab:hover { background: rgba(255,255,255,.6); }
-  .start-tab[aria-selected="true"] { background: var(--ember); color: var(--ink); }
-  .start-panel { padding: 1.2rem 1rem 1rem; }
+  /* "Start free" pop-up */
+  .start-dialog { width: min(560px, calc(100vw - 32px)); border: 0; border-radius: 22px; padding: 30px; background: #fff; color: var(--ink); box-shadow: 0 40px 80px -30px rgba(80,35,5,.5); }
+  .start-dialog::backdrop { background: rgba(29,20,16,.55); }
+  .start-dialog h2 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+  .dialog-sub { margin: 6px 0 18px; color: var(--muted); font-size: 15px; }
+  .dialog-close { position: absolute; top: 14px; right: 16px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--mist); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+  .start-dialog .flash { margin: 0 0 14px; }
   .start-panel[hidden] { display: none; }
-  .field-label { display: block; font-size: .82rem; color: var(--muted); margin-bottom: .5rem; }
-  .field-row { display: flex; gap: .5rem; flex-wrap: wrap; }
-  .field-row input[type=text] { flex: 1 1 15rem; min-width: 0; background: #fff8f1; color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; padding: .85rem .9rem; font: inherit; font-size: .95rem; }
-  .field-row input[type=text]:focus { border-color: var(--ember-text); outline: none; box-shadow: 0 0 0 3px rgba(249,115,22,.18); }
-  .field-row .button { padding: .85rem 1.2rem; }
-  .field-note { margin-top: .6rem; font-size: .78rem; color: var(--dim); }
-  .rights { margin-top: .8rem; display: flex; gap: .55rem; align-items: flex-start; font-size: .82rem; color: var(--muted); line-height: 1.45; }
-  .rights input { margin-top: .15rem; width: 1rem; height: 1rem; accent-color: var(--ember-text); flex: none; }
+  .start-dialog label.field { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 8px; }
+  .field-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .field-row input[type=text] { flex: 1 1 14rem; min-width: 0; background: var(--paper); color: var(--ink); border: 1.5px solid var(--line); border-radius: 999px; padding: 12px 16px; font: inherit; font-size: 15px; }
+  .field-row input[type=text]:focus { border-color: var(--action); outline: none; box-shadow: 0 0 0 3px rgba(217,80,10,.15); }
+  .field-row .button { height: 46px; font-size: 15px; }
+  .start-switch { margin-top: 14px; font-size: 13.5px; color: var(--dim); }
+  .start-switch button { border: 0; background: none; padding: 0; font: 600 13.5px var(--font-body); color: var(--action); cursor: pointer; }
+  .rights { margin-top: 10px; display: flex; gap: .55rem; align-items: flex-start; font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .rights input { margin-top: .15rem; width: 1rem; height: 1rem; accent-color: var(--action); flex: none; }
 
-  .build-demo { margin-top: 1.1rem; display: flex; gap: .85rem; flex-wrap: wrap; }
-  .progress { flex: 1 1 12rem; background: #fff8f1; border: 1px solid var(--line); border-radius: 14px; padding: .85rem 1rem; }
-  .progress p { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-bottom: .6rem; }
-  .progress ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; font-size: .84rem; }
-  .progress li { display: flex; gap: .55rem; align-items: center; color: var(--dim); transition: color .3s; }
-  .progress li::before { content: ''; flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid #e5d3c2; transition: all .3s; }
-  .progress li.active { color: var(--ink); }
-  .progress li.active::before { border-color: var(--ember-text); border-top-color: transparent; animation: spin .8s linear infinite; }
-  .progress li.done { color: var(--ink); }
-  .progress li.done::before { background: var(--live); border-color: var(--live); }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  /* product picture */
+  .vis { position: relative; height: 560px; }
+  .app { position: absolute; right: 0; top: 40px; width: 690px; max-width: 100%; height: 470px; background: #fff; border-radius: 18px; box-shadow: 0 40px 80px -30px rgba(80,35,5,.35), 0 0 0 1px rgba(0,0,0,.05); overflow: hidden; display: grid; grid-template-columns: 200px minmax(0, 1fr); }
+  .side { background: #1f1611; color: #e9ddd4; padding: 18px 14px; font-size: 12.5px; position: relative; }
+  .side .brand { font-size: 17px; color: #fff; margin-bottom: 18px; }
+  .side .brand i { width: 24px; height: 24px; border-radius: 7px; }
+  .side .brand i svg { width: 14px; height: 14px; }
+  .chat-t { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #a8968a; margin: 6px 0 10px; }
+  .msg { border-radius: 12px; padding: 9px 11px; margin-bottom: 9px; line-height: 1.4; }
+  .msg.me { background: var(--ember); color: #fff; margin-left: 18px; }
+  .msg.ai { background: #2e221b; }
+  .msg.ai b { color: #ffb47e; font-weight: 600; }
+  .typing { position: absolute; left: 14px; right: 14px; bottom: 14px; background: #2e221b; border-radius: 10px; padding: 10px 12px; color: #a8968a; display: flex; justify-content: space-between; align-items: center; }
+  .typing i { width: 26px; height: 26px; border-radius: 8px; background: var(--ember); display: grid; place-items: center; color: #fff; }
+  .typing svg { width: 14px; height: 14px; }
+  .view { background: #f5efe9; padding: 12px; min-width: 0; }
+  .bar { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .bar i { width: 9px; height: 9px; border-radius: 50%; background: #e2d3c7; }
+  .bar span { margin-left: 8px; flex: 1; height: 22px; border-radius: 6px; background: #fff; font-size: 11px; color: #8a7b70; display: flex; align-items: center; padding-left: 10px; white-space: nowrap; overflow: hidden; }
+  .screen { border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.06); height: 408px; background: #fff; }
+  .screen img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .float { position: absolute; background: #fff; border-radius: 16px; box-shadow: 0 24px 50px -20px rgba(80,35,5,.4), 0 0 0 1px rgba(0,0,0,.04); padding: 16px 18px; }
+  .f-sales { right: -26px; bottom: -6px; width: 230px; }
+  .f-sales small { font-size: 13px; color: var(--muted); }
+  .f-sales strong { display: block; font-family: var(--font-display); font-size: 28px; margin: 2px 0; }
+  .f-sales em { font-style: normal; color: var(--live); font-weight: 600; font-size: 13px; }
+  .f-sales svg { width: 100%; height: 40px; margin-top: 6px; }
+  .f-live { right: -14px; top: 0; display: flex; gap: .7rem; align-items: center; font-weight: 600; font-size: 14px; }
+  .f-live i { width: 34px; height: 34px; border-radius: 50%; background: #e7f7ee; display: grid; place-items: center; }
+  .f-live i svg { width: 18px; height: 18px; stroke: var(--live); }
+  .f-live small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; }
 
-  .mini { flex: 1 1 10.5rem; border-radius: 14px; overflow: hidden; background: var(--s-bg); color: var(--s-ink); border: 1px solid var(--line); transition: background .4s; }
-  .mini-url { padding: .45rem .6rem; font-size: .66rem; background: rgba(0,0,0,.06); color: var(--s-ink); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mini-hero { margin: .55rem; min-height: 4.4rem; border-radius: 8px; background: var(--s-hero); color: #fff; padding: .55rem .6rem; font: 600 .8rem/1.2 var(--s-font); display: flex; align-items: flex-end; }
-  .mini-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; padding: 0 .55rem .55rem; }
-  .mini-grid span { height: 2.3rem; border-radius: 6px; }
-  .mini-grid span:nth-child(1) { background: var(--s-p1); } .mini-grid span:nth-child(2) { background: var(--s-p2); } .mini-grid span:nth-child(3) { background: var(--s-p3); }
-  .try { margin-top: .9rem; font-size: .8rem; color: var(--dim); display: flex; flex-wrap: wrap; gap: .35rem .5rem; align-items: center; }
-  .try button { border: 0; background: none; padding: .2rem 0; font: 500 .8rem var(--font-body); color: var(--ember-text); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
-  .try button:hover, .try button[aria-pressed="true"] { text-decoration-color: currentColor; }
+  /* works with */
+  .works { padding: 30px 0 70px; text-align: center; }
+  .works p { font-size: 14px; font-weight: 600; color: #8a7b70; text-transform: uppercase; letter-spacing: .1em; }
+  .wm { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px 72px; margin-top: 22px; font-family: var(--font-display); font-weight: 700; font-size: 27px; color: #9b8d83; letter-spacing: -.02em; }
 
-  .move-points { margin-top: 1.1rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
-  .move-points div { background: #fff8f1; border: 1px solid var(--line); border-radius: 14px; padding: .8rem .9rem; }
-  .move-points b { display: block; font-family: var(--font-display); font-size: .98rem; }
-  .move-points span { display: block; margin-top: .25rem; font-size: .8rem; line-height: 1.45; color: var(--muted); }
+  /* feature cards */
+  .sec { padding: 80px 0; scroll-margin-top: 4rem; }
+  .split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 50px; align-items: center; }
+  .split h2 { font-size: 44px; line-height: 1.08; font-weight: 800; margin: 12px 0 16px; }
+  .split > div > p { font-size: 17px; line-height: 1.55; color: var(--muted); }
+  .more { display: inline-flex; gap: .4rem; align-items: center; margin-top: 18px; color: var(--action); font-weight: 600; text-decoration: none; }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 26px 22px; }
+  .card .ico { width: 46px; height: 46px; border-radius: 12px; background: var(--mist); color: var(--action); display: grid; place-items: center; margin-bottom: 18px; }
+  .card h3 { font-size: 19px; font-weight: 700; margin-bottom: 8px; }
+  .card p { font-size: 15px; line-height: 1.5; color: var(--muted); }
+  .card q { display: block; margin-top: 12px; font-size: 13.5px; background: var(--paper); border-radius: 10px; padding: 8px 10px; color: #7a4419; quotes: none; font-style: italic; }
 
-  /* ---------- examples ---------- */
-  .examples-head { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; }
-  .examples-head > p { max-width: 24rem; color: var(--muted); font-size: .95rem; line-height: 1.6; }
-  .examples { margin-top: 2.2rem; display: flex; flex-wrap: wrap; gap: 1.2rem; }
-  .example { flex: 1 1 18rem; min-width: 0; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--paper); }
-  .example-top { height: 12rem; padding: 1.3rem; display: flex; flex-direction: column; justify-content: space-between; background: var(--s-hero); color: #fff; }
-  .example-top small { font-size: .7rem; opacity: .85; }
-  .example-top strong { font: 500 1.45rem/1.15 var(--s-font); max-width: 15rem; }
-  .example-body { padding: 1rem 1.1rem 1.15rem; }
-  .example-body span { font-size: .8rem; color: var(--dim); }
-  .example-body p { margin-top: .25rem; font-weight: 500; line-height: 1.45; }
+  /* steps */
+  .center { text-align: center; }
+  .center h2 { font-size: 44px; font-weight: 800; margin-top: 10px; }
+  .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin: 44px 0 0; padding: 0; list-style: none; position: relative; }
+  .steps::before { content: ""; position: absolute; top: 22px; left: 10%; right: 10%; border-top: 2px dashed #f3c6a5; }
+  .step { text-align: center; position: relative; }
+  .step .n { width: 46px; height: 46px; border-radius: 50%; background: var(--ember); color: #fff; font-weight: 700; font-size: 18px; display: grid; place-items: center; margin: 0 auto 18px; box-shadow: 0 0 0 7px var(--paper); }
+  .step h3 { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+  .step p { font-size: 15px; color: var(--muted); line-height: 1.45; padding: 0 8px; }
+  .example { margin: 38px auto 0; max-width: 760px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; display: flex; align-items: center; gap: 12px; font-size: 16px; text-align: left; }
+  .example b { color: var(--action); white-space: nowrap; }
 
-  /* ---------- how ---------- */
-  .steps { margin: 2.4rem 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 1.2rem; }
-  .steps li { flex: 1 1 17rem; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 1.7rem; }
-  .step-no { display: inline-block; font: 800 .9rem var(--font-display); background: var(--mist); color: var(--ink); border-radius: 10px; padding: .35rem .65rem; }
-  .steps li:first-child .step-no { background: var(--ember); }
-  .steps h3 { margin-top: 1.2rem; font-size: 1.35rem; }
-  .steps p { margin-top: .6rem; color: var(--muted); line-height: 1.6; font-size: .95rem; }
+  /* stores */
+  .stores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 44px; }
+  .store { background: #fff; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: 0 20px 40px -30px rgba(80,35,5,.35); }
+  .store .sh { height: 300px; overflow: hidden; border-bottom: 1px solid var(--line); }
+  .store .sh img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .store .meta { padding: 18px 20px; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  .store h3 { font-size: 18px; font-weight: 700; }
+  .store small { display: block; color: var(--muted); font-size: 14px; margin-top: 3px; }
+  .store .go { color: var(--action); font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: .3rem; text-decoration: none; white-space: nowrap; }
 
-  /* ---------- move ---------- */
-  .move > .wrap { display: flex; flex-wrap: wrap; gap: clamp(2rem, 5vw, 3.5rem); align-items: center; }
-  .move-copy { flex: 1 1 26rem; min-width: 0; }
-  .move-copy ul { margin: 1.6rem 0 0; padding: 0; list-style: none; display: grid; gap: .75rem; font-size: .95rem; }
-  .move-copy .button { margin-top: 1.9rem; }
-  .compare-box { flex: 1 1 28rem; min-width: 0; background: var(--ink-2); border: 1px solid var(--ink-3); border-radius: 22px; padding: 1.1rem; }
-  .compare-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-  .compare-sides p { font-size: .75rem; color: var(--muted-dark); margin-bottom: .45rem; }
-  .shot { height: 13.5rem; border-radius: 12px; background: #f4efe9; padding: .75rem; display: grid; grid-template-rows: 3.8rem auto 1fr; gap: .5rem; }
-  .shot-copy { outline: 2px solid var(--live); }
-  .shot i { display: block; border-radius: 6px; }
-  .shot .s1 { background: #7a4b2b; }
-  .shot .s2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
-  .shot .s2 i { height: 3.4rem; } .shot .s2 i:nth-child(1) { background: #d3b08c; } .shot .s2 i:nth-child(2) { background: #a97a55; } .shot .s2 i:nth-child(3) { background: #e2cbb0; }
-  .shot .s3 { background: #e8ded3; }
-  .badges { margin-top: .9rem; display: flex; flex-wrap: wrap; gap: .45rem; font-size: .8rem; }
-  .badges span { border: 1px solid var(--ink-3); border-radius: 999px; padding: .4rem .75rem; }
-  .badges b { color: #6ee7a8; font-weight: 600; }
+  /* dark band */
+  .band { background: linear-gradient(110deg, var(--deep) 0, var(--deep-2) 100%); border-radius: 28px; padding: 64px 60px; display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 50px; align-items: center; color: #fff; overflow: hidden; position: relative; }
+  .band .kick { color: #ffb07a; }
+  .band h2 { font-size: 46px; line-height: 1.08; font-weight: 800; margin: 14px 0 18px; }
+  .band h2 span { color: var(--ember-2); }
+  .band > div > p { font-size: 17px; line-height: 1.6; color: var(--muted-dark); }
+  .band .list { margin: 22px 0 30px; display: flex; flex-direction: column; gap: .6rem; font-size: 15.5px; color: #f1e6de; }
+  .band .list div { display: flex; gap: .55rem; align-items: center; }
+  .band .list svg { width: 18px; height: 18px; stroke: var(--ember-2); flex: none; }
+  .dash { background: #fff; border-radius: 16px; color: var(--ink); padding: 20px; box-shadow: 0 30px 60px -20px rgba(0,0,0,.5); min-width: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .kpi { border: 1px solid #efe7e1; border-radius: 12px; padding: 14px; min-width: 0; }
+  .kpi small { color: var(--muted); font-size: 12.5px; }
+  .kpi strong { display: block; font-family: var(--font-display); font-size: 24px; margin: 2px 0; white-space: nowrap; }
+  .kpi em { font-style: normal; color: var(--live); font-size: 12.5px; font-weight: 600; }
+  .kpi svg { width: 100%; height: 34px; margin-top: 6px; }
+  .orders { margin-top: 16px; border: 1px solid #efe7e1; border-radius: 12px; overflow: hidden; font-size: 13.5px; }
+  .orders h4 { font-size: 14px; padding: 12px 14px; border-bottom: 1px solid #efe7e1; font-family: var(--font-body); letter-spacing: 0; }
+  .row { display: grid; grid-template-columns: 70px 44px minmax(0, 1.4fr) 80px 90px; padding: 10px 14px; border-bottom: 1px solid #f5efea; align-items: center; }
+  .row:last-child { border: 0; }
+  .row img { width: 30px; height: 30px; border-radius: 6px; object-fit: cover; }
+  .row > span:nth-child(3) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+  .tag { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 3px 9px; text-align: center; }
+  .t1 { background: #fff3e6; color: #b45309; } .t2 { background: #e8f1ff; color: #1d4ed8; } .t3 { background: #e7f7ee; color: #15803d; }
 
-  /* ---------- designs ---------- */
-  .families { margin-top: 2.4rem; display: flex; flex-wrap: wrap; gap: 1.2rem; }
-  .family { flex: 1 1 18rem; min-width: 0; }
-  .family-art { height: 14rem; border-radius: 18px; padding: 1.4rem; display: flex; align-items: flex-end; background: var(--s-hero); color: #fff; font: 500 1.6rem/1.12 var(--s-font); }
-  .family h3 { margin-top: 1rem; font-size: 1.2rem; }
-  .family p { margin-top: .35rem; color: var(--muted); font-size: .92rem; }
+  /* everything you need */
+  .split-eco { grid-template-columns: 300px minmax(0, 1fr); }
+  .eco { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+  .eco .card { padding: 22px 18px; }
+  .eco h3 { font-size: 17px; }
+  .eco p { font-size: 14px; }
 
-  /* ---------- features ---------- */
-  .features { margin-top: 2.4rem; display: flex; flex-wrap: wrap; gap: 1.1rem; }
-  .feature { flex: 1 1 16.5rem; min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 1.5rem; }
-  .feature h3 { font-size: 1.15rem; }
-  .feature p { margin-top: .5rem; color: var(--muted); line-height: 1.6; font-size: .92rem; }
-  .feature-chat { flex: 2 1 32rem; background: var(--ink); border-color: var(--ink); color: var(--text-dark); }
-  .feature-chat h3 { font-size: 1.35rem; }
-  .feature-chat p { color: var(--muted-dark); }
-  .chat { margin-top: 1.1rem; display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; font-size: .86rem; }
-  .chat .me { align-self: flex-end; background: var(--ember); color: var(--ink); border-radius: 14px 14px 4px 14px; padding: .55rem .8rem; }
-  .chat .ai { background: var(--ink-2); border: 1px solid var(--ink-3); border-radius: 14px 14px 14px 4px; padding: .55rem .8rem; }
-  .pills { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .9rem; }
-  .pills span { font-size: .75rem; font-weight: 600; padding: .35rem .65rem; border-radius: 999px; background: var(--mist); }
+  /* pricing + faq */
+  .pf { display: grid; grid-template-columns: 480px minmax(0, 1fr); gap: 40px; align-items: start; }
+  .price { background: #fff; border: 2px solid var(--ember); border-radius: 22px; padding: 34px; position: relative; box-shadow: 0 30px 60px -36px rgba(242,102,27,.6); }
+  .price .badge { position: absolute; top: -14px; left: 34px; background: var(--action); color: #fff; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 12px; }
+  .price h3 { font-size: 22px; font-weight: 700; }
+  .price .big { font-family: var(--font-display); font-size: 54px; font-weight: 800; margin: 10px 0 4px; letter-spacing: -.03em; line-height: 1.1; }
+  .price p { color: var(--muted); font-size: 15.5px; line-height: 1.5; }
+  .price ul { list-style: none; margin: 22px 0 26px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; font-size: 15px; }
+  .price li { display: flex; gap: .45rem; align-items: center; }
+  .price li svg { width: 18px; height: 18px; stroke: var(--live); flex: none; }
+  .price .button { width: 100%; height: 52px; }
+  .price .plans-link { display: block; margin-top: 14px; text-align: center; font-size: 14px; font-weight: 600; color: var(--action); text-decoration: none; }
+  .faq h2 { font-size: 40px; font-weight: 800; margin: 10px 0 20px; }
+  .q { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 10px; }
+  .q summary { cursor: pointer; list-style: none; font-family: var(--font-display); font-size: 17px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  .q summary::-webkit-details-marker { display: none; }
+  .q summary svg { width: 20px; height: 20px; stroke: var(--ember); flex: none; }
+  .q summary .minus { display: none; }
+  .q[open] summary .plus { display: none; }
+  .q[open] summary .minus { display: block; }
+  .q p { margin-top: 8px; font-size: 15px; color: var(--muted); line-height: 1.5; }
 
-  /* ---------- pricing ---------- */
-  .pricing-bar { margin-top: 1.8rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-  .pricing-note { color: var(--muted); font-size: .9rem; }
-  .currency { display: inline-flex; gap: .25rem; padding: .3rem; background: #fff; border: 1px solid var(--line); border-radius: 999px; }
-  .currency button { border: 0; cursor: pointer; background: transparent; font: 600 .85rem var(--font-body); padding: .5rem .9rem; border-radius: 999px; color: var(--muted); min-height: 2.2rem; }
-  .currency button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-  .plans { margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: 1.1rem; }
-  .plan { flex: 1 1 15rem; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 1.6rem; display: flex; flex-direction: column; position: relative; }
-  .plan-popular { border: 2px solid var(--ember); }
-  .plan-contact-card { background: var(--mist); }
-  .plan-badge { position: absolute; top: -.8rem; left: 1.4rem; background: var(--ember); color: var(--ink); font-size: .72rem; font-weight: 600; padding: .28rem .65rem; border-radius: 999px; }
-  .plan h3 { font-size: 1.25rem; }
-  .plan-for { color: var(--muted); font-size: .88rem; margin-top: .3rem; min-height: 2.6em; }
-  .plan-trial { margin-top: 1rem; font-size: .8rem; color: var(--ember-text); font-weight: 600; min-height: 1.3em; }
-  .plan-price, .plan-contact { margin-top: .15rem; font: 800 2rem var(--font-display); letter-spacing: -.03em; }
-  .plan-price small { font: 500 .85rem var(--font-body); color: var(--dim); letter-spacing: 0; }
-  .plan-monthly { font-size: .82rem; color: var(--dim); margin-top: .15rem; }
-  .plan ul { list-style: none; padding: 0; margin: 1.2rem 0 1.5rem; display: grid; gap: .55rem; font-size: .9rem; flex: 1; align-content: start; }
-  .plan li { display: flex; gap: .5rem; line-height: 1.4; }
-  .plan li::before { content: '✓'; color: var(--ember-text); font-weight: 700; }
-  .plan .button { width: 100%; }
+  /* final */
+  .final { background: linear-gradient(110deg, var(--deep), #4a2a14); border-radius: 28px; display: grid; grid-template-columns: minmax(0, 1fr) 520px; align-items: center; overflow: hidden; color: #fff; }
+  .final .txt { padding: 60px; }
+  .final .kick { color: #ffb07a; }
+  .final h2 { font-size: 44px; line-height: 1.1; font-weight: 800; margin: 14px 0; }
+  .final p { color: var(--muted-dark); font-size: 18px; margin-bottom: 28px; }
+  .final .button { height: 52px; font-size: 16px; }
+  .collage { height: 100%; min-height: 360px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; padding: 24px 24px 24px 0; }
+  .collage div { border-radius: 16px; overflow: hidden; position: relative; }
+  .collage div:first-child { grid-row: span 2; }
+  .collage img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .collage .fit { background: #fff; }
+  .collage .fit img { object-fit: contain; padding: 10px; }
+  .collage span { position: absolute; left: 10px; bottom: 10px; background: rgba(255,255,255,.95); color: var(--ink); font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 4px 10px; display: flex; gap: .35rem; align-items: center; }
+  .collage span i { width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
+  .final-gap { height: 90px; }
 
-  .more { margin-top: 2rem; }
-  .more > summary { cursor: pointer; list-style: none; display: inline-flex; gap: .5rem; align-items: center; font-weight: 600; color: var(--ember-text); padding: .4rem 0; }
-  .more > summary::-webkit-details-marker { display: none; }
-  .more > summary::after { content: '→'; transition: transform .2s; }
-  .more[open] > summary::after { transform: rotate(90deg); }
-  .compare-wrap { margin-top: 1.2rem; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 20px; }
-  .compare { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 40rem; }
-  .compare th, .compare td { padding: .8rem 1.4rem; text-align: left; border-bottom: 1px solid var(--line); }
-  .compare thead th { font-weight: 700; }
-  .compare tbody th { font-weight: 500; color: var(--muted); }
-  .compare tr:last-child th, .compare tr:last-child td { border-bottom: 0; }
-  .compare .yes { display: inline-block; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--ember); position: relative; }
-  .compare .yes::after { content: ''; position: absolute; left: .38rem; top: .2rem; width: .3rem; height: .55rem; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-  .free-grid { margin-top: 1.2rem; display: flex; flex-wrap: wrap; gap: 1rem; }
-  .free-grid section { flex: 1 1 13rem; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 1.2rem 1.3rem; }
-  .free-grid h4 { font-size: 1rem; }
-  .free-grid ul { list-style: none; padding: 0; margin: .7rem 0 0; display: grid; gap: .45rem; font-size: .86rem; color: var(--muted); }
-  .free-grid li { position: relative; padding-left: 1rem; line-height: 1.45; }
-  .free-grid li::before { content: ''; position: absolute; left: 0; top: .5rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--ember); }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-  /* ---------- faq ---------- */
-  .faq { margin-top: 2rem; max-width: 50rem; border-top: 1px solid var(--line); }
-  .faq details { border-bottom: 1px solid var(--line); padding: 1.15rem 0; }
-  .faq summary { cursor: pointer; font-weight: 600; font-size: 1.02rem; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
-  .faq summary::-webkit-details-marker { display: none; }
-  .faq summary::after { content: '+'; color: var(--ember-text); font-size: 1.35rem; line-height: 1; transition: transform .2s; }
-  .faq details[open] summary::after { transform: rotate(45deg); }
-  .faq details p { margin-top: .75rem; color: var(--muted); line-height: 1.65; }
-
-  /* ---------- closing ---------- */
-  .closing { background: var(--mist); border-top: 1px solid var(--line); text-align: center; }
-  .closing h2 { margin-left: auto; margin-right: auto; font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.4rem); }
-  .closing .intro { margin-left: auto; margin-right: auto; }
-  .closing-actions { margin-top: 2rem; display: flex; gap: .75rem; justify-content: center; flex-wrap: wrap; }
-
-  /* reveal on scroll */
-  .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
-  .js .reveal.seen { opacity: 1; transform: none; }
-  @media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; transform: none; } }
-
-  @media (max-width: 520px) {
-    .move-points, .compare-sides { grid-template-columns: 1fr; }
-    .shot { height: 10rem; }
+  /* smaller screens */
+  @media (max-width: 1180px) {
+    .hero-g { grid-template-columns: minmax(0, 1fr); }
+    .vis { max-width: 760px; width: 100%; margin: 0 auto; }
+    .split, .split-eco, .pf { grid-template-columns: minmax(0, 1fr); }
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .eco { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .band { grid-template-columns: minmax(0, 1fr); padding: 48px 40px; }
+    .final { grid-template-columns: minmax(0, 1fr); }
+    .collage { padding: 0 24px 24px; min-height: 300px; }
+  }
+  @media (max-width: 900px) {
+    .steps { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+    .steps::before { display: none; }
+    .stores { grid-template-columns: minmax(0, 1fr); max-width: 520px; margin-left: auto; margin-right: auto; }
+    .eco { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .hero h1 { font-size: 42px; }
+    .lede { font-size: 17px; }
+    .vis { height: 420px; }
+    .app { grid-template-columns: minmax(0, 1fr); height: 360px; top: 44px; }
+    .side { display: none; }
+    .screen { height: 300px; }
+    .f-sales { right: 0; width: 190px; padding: 12px 14px; } .f-sales strong { font-size: 22px; } .f-sales svg { display: none; }
+    .f-live { right: 0; }
+    .wm { gap: 10px 32px; font-size: 21px; }
+    .split h2, .center h2, .band h2, .final h2, .faq h2 { font-size: 32px; }
+    .cards, .eco { grid-template-columns: minmax(0, 1fr); }
+    .band { padding: 36px 22px; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi:last-child { display: none; }
+    .row { grid-template-columns: 44px minmax(0, 1fr) 80px; }
+    .row > span:first-child, .row .tag { display: none; }
+    .price { padding: 28px 22px; } .price .big { font-size: 42px; } .price ul { grid-template-columns: 1fr; }
+    .final .txt { padding: 36px 24px; }
+    .collage { min-height: 240px; }
+    .example { flex-direction: column; align-items: flex-start; gap: 4px; }
     .field-row .button { width: 100%; }
   }
 </style>
 <% end %>
 
+<div class="lp">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="lp-bag" viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></symbol>
+  <symbol id="lp-chk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e7f7ee" stroke="none"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="#1f9d55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="lp-tick" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="lp-arr" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="lp-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="lp-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8M8 13h5"/></symbol>
+  <symbol id="lp-box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></symbol>
+  <symbol id="lp-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="lp-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
+  <symbol id="lp-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="lp-mega" viewBox="0 0 24 24"><path d="M3 10v4h4l7 5V5L7 10H3z"/><path d="M18 9a4 4 0 0 1 0 6"/></symbol>
+  <symbol id="lp-move" viewBox="0 0 24 24"><path d="M4 12h13M13 7l5 5-5 5"/><path d="M20 4v16"/></symbol>
+  <symbol id="lp-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3 3.2 3 15.8 0 19M12 2.5c-3 3.2-3 15.8 0 19"/></symbol>
+  <symbol id="lp-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="lp-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+</svg>
+
 <!-- ============ HERO ============ -->
 <section class="hero" id="build" aria-labelledby="hero-title">
-  <div class="wrap">
-    <div class="hero-copy">
-      <span class="eyebrow"><b>AI</b> The online store builder that does the work for you</span>
-      <h1 id="hero-title">Your online store,<br>built by AI.<br><em>Start new, or bring yours.</em></h1>
-      <p class="lede">Write one sentence about your business, or paste the address of the store you already have. <%= platform_name %> designs it, adds your products, and switches on payments, shipping and your own domain.</p>
-      <ul class="hero-points">
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Live in minutes</li>
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>No coding</li>
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Any language</li>
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>0% <%= platform_name %> commission</li>
-      </ul>
-      <% if flash[:alert] %><p class="flash" role="alert"><%= flash[:alert] %></p><% end %>
+  <div class="wrap hero-g">
+    <div>
+      <span class="pill"><b>New</b> AI store builder · <%= trial %> months free</span>
+      <h1 id="hero-title">Describe your shop.<br><span>We build the store.</span></h1>
+      <p class="lede">Tell us what you sell in one sentence. You get a finished online store with your products, photos and a professional design, ready to sell today.</p>
+      <div class="ticks">
+        <div><svg aria-hidden="true"><use href="#lp-chk"/></svg>Describe your shop, AI builds it in minutes</div>
+        <div><svg aria-hidden="true"><use href="#lp-chk"/></svg>Professional designs made for your kind of shop</div>
+        <div><svg aria-hidden="true"><use href="#lp-chk"/></svg>Payments and shipping built in</div>
+      </div>
+      <div class="cta">
+        <a class="button" href="#build" data-start-free>Start free – <%= trial %> months on us <svg class="ic" style="width:18px;height:18px" aria-hidden="true"><use href="#lp-arr"/></svg></a>
+        <a class="button button-quiet" href="#how">▶&nbsp; Watch demo</a>
+      </div>
+
+      <div class="note">
+        <span><svg class="ic" aria-hidden="true"><use href="#lp-tick"/></svg>No card needed</span>
+        <span><svg class="ic" aria-hidden="true"><use href="#lp-tick"/></svg>Your store live in minutes</span>
+        <span><svg class="ic" aria-hidden="true"><use href="#lp-tick"/></svg>Cancel anytime</span>
+      </div>
     </div>
 
-    <div class="start" id="move-store">
-      <div class="start-tabs" role="tablist" aria-label="How do you want to start?">
-        <button type="button" class="start-tab" role="tab" id="tab-new" aria-controls="panel-new" aria-selected="true" data-start-tab="new">
-          <b>Start a new store</b><span>From one sentence</span>
-        </button>
-        <button type="button" class="start-tab" role="tab" id="tab-move" aria-controls="panel-move" aria-selected="false" tabindex="-1" data-start-tab="move">
-          <b>Move my store</b><span>Shopify, WooCommerce or any site</span>
-        </button>
-      </div>
-
-      <div class="start-panel" role="tabpanel" id="panel-new" aria-labelledby="tab-new">
-        <%= form_with url: platform_start_path, method: :post, id: 'build-form', data: { turbo: false } do %>
-          <label class="field-label" for="prompt">What do you sell?</label>
-          <div class="field-row">
-            <input type="text" id="prompt" name="prompt" maxlength="500" required autocomplete="off"
-                   placeholder="Handmade leather bags from Kanpur" value="<%= @prompt %>">
-            <button type="submit" class="button">Build my store →</button>
-          </div>
-          <p class="field-note">Any language. Change anything later by chatting.</p>
-        <% end %>
-
-        <div class="build-demo" aria-hidden="true">
-          <div class="progress">
-            <p><%= platform_name %> is building</p>
-            <ol id="demo-log">
-              <li>Brand story and product texts</li>
-              <li>Design, colours and fonts</li>
-              <li>Products, prices and photos</li>
-              <li>Payments, shipping and SSL</li>
-            </ol>
-          </div>
-          <div class="mini" id="demo-store">
-            <div class="mini-url" id="demo-host"></div>
-            <div class="mini-hero" id="demo-tag"></div>
-            <div class="mini-grid"><span></span><span></span><span></span></div>
-          </div>
+    <div class="vis" aria-hidden="true">
+      <div class="app">
+        <div class="side">
+          <span class="brand"><i><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg></i><%= platform_name.downcase %></span>
+          <div class="chat-t">AI assistant</div>
+          <div class="msg me">Create a store for cordless drills and drill bits</div>
+          <div class="msg ai">Done. I made <b>drillbit</b> with 8 products, 3 categories and the <b>Tools</b> design.</div>
+          <div class="msg me">Make the header darker</div>
+          <div class="msg ai">Updated. Anything else?</div>
+          <div class="typing">Ask for a change… <i><svg class="ic"><use href="#lp-arr"/></svg></i></div>
         </div>
-        <div class="try" id="try"><span>Try:</span></div>
-      </div>
-
-      <div class="start-panel" role="tabpanel" id="panel-move" aria-labelledby="tab-move" hidden>
-        <%= form_with url: platform_import_copy_path, method: :post, id: 'move-form', data: { turbo: false } do %>
-          <label class="field-label" for="move-address">Your current store's web address</label>
-          <div class="field-row">
-            <input type="text" id="move-address" name="address" required inputmode="url" autocomplete="url"
-                   autocapitalize="off" spellcheck="false" placeholder="yourstore.com">
-            <button type="submit" class="button">Copy my store →</button>
-          </div>
-          <label class="rights">
-            <input type="checkbox" name="rights" value="1" required>
-            <span>This is my store, or I have the right to use its design and content.</span>
-          </label>
-        <% end %>
-        <div class="move-points">
-          <div><b>Same design</b><span>Checked pixel by pixel on computer, tablet and phone.</span></div>
-          <div><b>All your products</b><span>Prices, sizes, colours, categories and photos.</span></div>
-          <div><b>Google ranking kept</b><span>Old product and category links keep working.</span></div>
-          <div><b>Compare first</b><span>Your store and the copy side by side, before you sign up.</span></div>
+        <div class="view">
+          <div class="bar"><i></i><i></i><i></i><span>drillbit.<%= preview_domain %></span></div>
+          <div class="screen"><img src="/landing/drillbit.jpg" alt="" width="1000" height="877"></div>
         </div>
       </div>
+      <div class="float f-live"><i><svg class="ic"><use href="#lp-tick"/></svg></i><div>Your store is live<small>drillbit.<%= preview_domain %></small></div></div>
+      <div class="float f-sales"><small>Sales this month</small><strong>₹2,48,700</strong><em>↑ 18% vs last month</em>
+        <svg viewBox="0 0 200 40" preserveAspectRatio="none"><path d="M0 34 L20 30 L40 32 L60 24 L80 26 L100 18 L120 20 L140 12 L160 14 L180 6 L200 8" fill="none" stroke="#f2661b" stroke-width="2.5"/><path d="M0 34 L20 30 L40 32 L60 24 L80 26 L100 18 L120 20 L140 12 L160 14 L180 6 L200 8 V40 H0Z" fill="#f2661b" opacity=".1"/></svg></div>
     </div>
   </div>
 </section>
 
-<!-- ============ EXAMPLES ============ -->
-<section class="section section-white" aria-labelledby="examples-title">
+<!-- ============ WORKS WITH ============ -->
+<section class="works" aria-label="Works with">
   <div class="wrap">
-    <div class="examples-head">
-      <div>
-        <p class="kicker reveal">Examples</p>
-        <h2 class="reveal" id="examples-title">One sentence in. A real store out.</h2>
-      </div>
-      <p class="reveal">Each example shows the kind of store <%= platform_name %> writes, designs and stocks from the sentence under it.</p>
-    </div>
-    <div class="examples" id="examples"></div>
+    <p>Works with the tools you already use</p>
+    <div class="wm"><span>Razorpay</span><span>Stripe</span><span>Shiprocket</span><span>Google</span><span>Meta</span></div>
   </div>
 </section>
 
-<!-- ============ HOW IT WORKS ============ -->
-<section class="section" id="how" aria-labelledby="how-title">
-  <div class="wrap">
-    <p class="kicker reveal">How it works</p>
-    <h2 class="reveal" id="how-title">Three steps. You only do the first.</h2>
+<!-- ============ POWER OF AI ============ -->
+<section class="sec" id="product" style="padding-top:20px">
+  <div class="wrap split">
+    <div>
+      <div class="kick">The perfect balance</div>
+      <h2>Power of AI.<br>Freedom to build.</h2>
+      <p>AI does the heavy lifting. You stay in control of every word, colour and product.</p>
+      <a class="more" href="#everything">See all features <svg class="ic ic-s" aria-hidden="true"><use href="#lp-arr"/></svg></a>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-spark"/></svg></div><h3>AI store builder</h3><p>One sentence about your shop becomes a full store.</p></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-chat"/></svg></div><h3>Chat to edit</h3><p>Change anything by asking.</p><q>“Make the header black”</q></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-box"/></svg></div><h3>Commerce tools</h3><p>Products, orders, customers and stock in one place.</p></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-chart"/></svg></div><h3>Grow</h3><p>See what sells, run offers and reach more buyers.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEPS ============ -->
+<section class="sec" id="how" style="padding-top:30px">
+  <div class="wrap center">
+    <div class="kick">Get started in minutes</div>
+    <h2>From idea to a selling store</h2>
     <ol class="steps">
-      <li class="reveal"><span class="step-no">1</span><h3>Describe or paste</h3><p>One sentence about what you sell, in any language. Or the address of the store you already have.</p></li>
-      <li class="reveal"><span class="step-no">2</span><h3><%= platform_name %> builds it</h3><p>Brand story, design, products with photos and prices, payments, shipping, SSL and your web address.</p></li>
-      <li class="reveal"><span class="step-no">3</span><h3>Change it by chatting, then sell</h3><p>"Warmer colours." "Add a sale banner." Ask in plain words, then share your link with customers.</p></li>
+      <li class="step"><div class="n">1</div><h3>Describe your shop</h3><p>One sentence about what you sell.</p></li>
+      <li class="step"><div class="n">2</div><h3>AI builds it</h3><p>Design, products, photos and texts.</p></li>
+      <li class="step"><div class="n">3</div><h3>Make it yours</h3><p>Change anything by chat.</p></li>
+      <li class="step"><div class="n">4</div><h3>Go live</h3><p>One click. Add your own domain.</p></li>
+      <li class="step"><div class="n">5</div><h3>Grow</h3><p>Orders, shipping and payments.</p></li>
     </ol>
+    <div class="example"><b>Example:</b> <span>“Cordless drills and drill bits for home and workshop” → the drillbit store below, in about 3 minutes.</span></div>
   </div>
 </section>
 
-<!-- ============ MOVE ============ -->
-<section class="section section-dark move" id="move" aria-labelledby="move-title">
+<!-- ============ STORES ============ -->
+<section class="sec" id="designs" style="padding-top:20px">
   <div class="wrap">
-    <div class="move-copy">
-      <p class="kicker reveal">Already selling online?</p>
-      <h2 class="reveal" id="move-title">Move your store in one step. Keep everything.</h2>
-      <p class="intro reveal">Paste your store's address. <%= platform_name %> copies your design exactly, brings every product, and keeps your old links working, so customers and Google find you as before.</p>
+    <div class="center"><div class="kick">Real stores, real designs</div><h2>Stores made with our designs</h2></div>
+    <div class="stores">
+      <div class="store"><div class="sh"><img src="/landing/drillbit.jpg" alt="The drillbit store" loading="lazy" width="1000" height="877"></div><div class="meta"><div><h3>drillbit</h3><small>Tools · Tools pro design</small></div><a class="go" href="https://drillbit.<%= preview_domain %>" target="_blank" rel="noopener">View store <svg class="ic ic-s" aria-hidden="true"><use href="#lp-arr"/></svg></a></div></div>
+      <div class="store"><div class="sh"><img src="/landing/kloudk.jpg" alt="The kloudk store" loading="lazy" width="900" height="681"></div><div class="meta"><div><h3>kloudk</h3><small>Food delivery · Kitchen design</small></div><a class="go" href="https://kloudk.<%= preview_domain %>" target="_blank" rel="noopener">View store <svg class="ic ic-s" aria-hidden="true"><use href="#lp-arr"/></svg></a></div></div>
+      <div class="store"><div class="sh"><img src="/landing/cyclestore.jpg" alt="The cyclestore store" loading="lazy" width="900" height="680"></div><div class="meta"><div><h3>cyclestore</h3><small>Bikes &amp; gear · Sport design</small></div><a class="go" href="https://cyclestore.<%= preview_domain %>" target="_blank" rel="noopener">View store <svg class="ic ic-s" aria-hidden="true"><use href="#lp-arr"/></svg></a></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DASHBOARD BAND ============ -->
+<section class="sec" style="padding-top:20px">
+  <div class="wrap">
+    <div class="band">
+      <div>
+        <div class="kick">A complete ecommerce platform</div>
+        <h2>Run your business<br>with <span>confidence.</span></h2>
+        <p>Products, orders, customers and payments, all from one simple dashboard.</p>
+        <div class="list"><div><svg class="ic"><use href="#lp-tick"/></svg>New order alerts on email and phone</div><div><svg class="ic"><use href="#lp-tick"/></svg>Shipping labels with Shiprocket</div><div><svg class="ic"><use href="#lp-tick"/></svg>Stock updates as you sell</div></div>
+        <a class="button" href="#build" data-start-free>Explore the dashboard <svg class="ic" style="width:18px;height:18px" aria-hidden="true"><use href="#lp-arr"/></svg></a>
+      </div>
+      <div class="dash" aria-hidden="true">
+        <div class="kpis">
+          <div class="kpi"><small>Sales</small><strong>₹2,48,700</strong><em>↑ 18%</em><svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M0 26 L15 22 L30 24 L45 16 L60 18 L75 9 L100 4" fill="none" stroke="#f2661b" stroke-width="2"/></svg></div>
+          <div class="kpi"><small>Orders</small><strong>1,248</strong><em>↑ 12%</em><svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M0 24 L15 25 L30 18 L45 20 L60 12 L75 14 L100 6" fill="none" stroke="#1f9d55" stroke-width="2"/></svg></div>
+          <div class="kpi"><small>Visitors</small><strong>38,420</strong><em>↑ 9%</em><svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="M0 20 L15 22 L30 15 L45 17 L60 10 L75 13 L100 8" fill="none" stroke="#2563eb" stroke-width="2"/></svg></div>
+        </div>
+        <div class="orders"><h4>Recent orders</h4>
+          <div class="row"><span>#10024</span><img src="/landing/product-drill.jpg" alt="" loading="lazy"><span>18V Cordless Drill Kit</span><b>₹6,999</b><span class="tag t1">Pending</span></div>
+          <div class="row"><span>#10023</span><img src="/landing/product-bits.jpg" alt="" loading="lazy"><span>Wood Spade Bit Set</span><b>₹1,499</b><span class="tag t2">Shipped</span></div>
+          <div class="row"><span>#10022</span><img src="/landing/product-food.jpg" alt="" loading="lazy"><span>Salted Caramel Brownies</span><b>₹649</b><span class="tag t3">Delivered</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ EVERYTHING YOU NEED ============ -->
+<section class="sec" id="everything" style="padding-top:20px">
+  <div class="wrap split split-eco">
+    <div><div class="kick">Everything you need</div><h2 style="font-size:38px">All in one place.</h2><p>From payments to shipping, everything works together.</p></div>
+    <div class="eco">
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-card"/></svg></div><h3>Payments</h3><p>Razorpay, Stripe</p></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-truck"/></svg></div><h3>Shipping</h3><p>Shiprocket</p></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-mega"/></svg></div><h3>Marketing</h3><p>SEO and email</p></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-move"/></svg></div><h3>Move your store</h3><p>From Shopify, Shoper. Keep your domain.</p></div>
+      <div class="card"><div class="ico"><svg class="ic"><use href="#lp-globe"/></svg></div><h3>Your domain</h3><p>Use your own web address.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PRICING + FAQ ============ -->
+<section class="sec" id="pricing" style="padding-top:20px">
+  <div class="wrap pf">
+    <div class="price"><span class="badge">Launch offer</span><h3>All features</h3>
+      <div class="big"><%= trial %> months free</div>
+      <p>Then one simple bill every <%= billing %> months. No card needed to start.</p>
       <ul>
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Shopify, WooCommerce or any website</li>
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Every difference found and named before you decide</li>
-        <li class="tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Compare side by side before you sign up</li>
+        <li><svg class="ic"><use href="#lp-tick"/></svg>AI store builder</li>
+        <li><svg class="ic"><use href="#lp-tick"/></svg>All designs</li>
+        <li><svg class="ic"><use href="#lp-tick"/></svg>Unlimited products</li>
+        <li><svg class="ic"><use href="#lp-tick"/></svg>Your own domain</li>
+        <li><svg class="ic"><use href="#lp-tick"/></svg>Payments &amp; shipping</li>
+        <li><svg class="ic"><use href="#lp-tick"/></svg>Move your old store</li>
       </ul>
-      <a class="button" href="#move-store" data-open-move>Move my store →</a>
+      <a class="button" href="#build" data-start-free>Start free <svg class="ic" style="width:18px;height:18px" aria-hidden="true"><use href="#lp-arr"/></svg></a>
     </div>
-    <div class="compare-box reveal" aria-hidden="true">
-      <div class="compare-sides">
-        <div><p>Your store today</p><div class="shot"><i class="s1"></i><div class="s2"><i></i><i></i><i></i></div><i class="s3"></i></div></div>
-        <div><p>On <%= platform_name %></p><div class="shot shot-copy"><i class="s1"></i><div class="s2"><i></i><i></i><i></i></div><i class="s3"></i></div></div>
-      </div>
-      <div class="badges"><span>Computer · <b>checked</b></span><span>Tablet · <b>checked</b></span><span>Phone · <b>checked</b></span></div>
+    <div class="faq" id="questions"><div class="kick">Questions</div><h2>Good to know</h2>
+      <details class="q" open><summary>Do I need a designer? <svg class="ic plus"><use href="#lp-plus"/></svg><svg class="ic minus"><use href="#lp-minus"/></svg></summary><p>No. You get a professional design made for your kind of shop, and you can change it by chat.</p></details>
+      <details class="q"><summary>Can I use my own domain? <svg class="ic plus"><use href="#lp-plus"/></svg><svg class="ic minus"><use href="#lp-minus"/></svg></summary><p>Yes. Your store starts on its own address. When you are ready, enter your domain, add the two DNS records <%= platform_name %> shows you, and it connects with a free SSL certificate.</p></details>
+      <details class="q"><summary>How does moving from Shopify work? <svg class="ic plus"><use href="#lp-plus"/></svg><svg class="ic minus"><use href="#lp-minus"/></svg></summary><p>Paste your store's address. We copy your design, import your products and keep your old product and category links working. You see your store and the copy side by side before you sign up.</p></details>
+      <details class="q"><summary>What happens after <%= trial %> months? <svg class="ic plus"><use href="#lp-plus"/></svg><svg class="ic minus"><use href="#lp-minus"/></svg></summary><p>Before the free period ends, we remind you to choose a plan, billed once every <%= billing %> months. If you don't, your store pauses; nothing is deleted, and choosing a plan brings it back.</p></details>
+      <details class="q"><summary>Can I cancel anytime? <svg class="ic plus"><use href="#lp-plus"/></svg><svg class="ic minus"><use href="#lp-minus"/></svg></summary><p>Yes. There is no card on file during the free period, and you can stop at the end of any billing period.</p></details>
     </div>
   </div>
 </section>
 
-<!-- ============ DESIGNS ============ -->
-<section class="section" id="designs" aria-labelledby="designs-title">
+<!-- ============ FINAL ============ -->
+<section>
   <div class="wrap">
-    <p class="kicker reveal">Designs</p>
-    <h2 class="reveal" id="designs-title">Looks like a top agency made it. Switch the whole look in one click.</h2>
-    <div class="families" id="families"></div>
-  </div>
-</section>
-
-<!-- ============ FEATURES ============ -->
-<section class="section section-white" id="features" aria-labelledby="features-title">
-  <div class="wrap">
-    <p class="kicker reveal">Everything included</p>
-    <h2 class="reveal" id="features-title">A complete business, not just a website.</h2>
-    <div class="features">
-      <div class="feature feature-chat reveal">
-        <h3>Change anything by chatting</h3>
-        <p>No editors to learn. Tell <%= platform_name %> what you want and the store updates.</p>
-        <div class="chat" aria-hidden="true">
-          <span class="me">Make the home page feel more luxurious</span>
-          <span class="ai">Done. Switched to Editorial Luxury and rewrote your headline.</span>
-        </div>
+    <div class="final">
+      <div class="txt"><div class="kick">Ready to get started?</div><h2>Your store, live today.<br>Free for <%= trial %> months.</h2><p>Describe your shop and see it built in minutes.</p><a class="button" href="#build" data-start-free>Start free <svg class="ic" style="width:18px;height:18px" aria-hidden="true"><use href="#lp-arr"/></svg></a></div>
+      <div class="collage" aria-hidden="true">
+        <div><img src="/landing/product-food.jpg" alt="" loading="lazy"><span><i></i>kloudk · new order</span></div>
+        <div class="fit"><img src="/landing/product-drill.jpg" alt="" loading="lazy"><span><i></i>drillbit</span></div>
+        <div><img src="/landing/product-bike.jpg" alt="" loading="lazy"><span><i></i>cyclestore</span></div>
       </div>
-      <div class="feature reveal">
-        <h3>Every payment method</h3>
-        <p>0% <%= platform_name %> commission. You pay only your payment provider's standard fee.</p>
-        <div class="pills"><span>Razorpay</span><span>Cashfree</span><span>CCAvenue</span><span>UPI</span><span>Stripe</span><span>PayPal</span></div>
+    </div>
+  </div>
+  <div class="final-gap"></div>
+</section>
+</div>
+
+<dialog class="start-dialog" id="start-dialog" aria-labelledby="start-dialog-title">
+  <button type="button" class="dialog-close" data-close-dialog aria-label="Close">×</button>
+  <div class="start-panel" id="start-new">
+    <h2 id="start-dialog-title">Describe your shop</h2>
+    <p class="dialog-sub">One sentence is enough. Any language. <%= trial %> months free, no card needed.</p>
+    <% if flash[:alert] %><p class="flash" role="alert"><%= flash[:alert] %></p><% end %>
+    <%= form_with url: platform_start_path, method: :post, id: 'build-form', data: { turbo: false } do %>
+      <label class="field" for="prompt">What do you sell?</label>
+      <div class="field-row">
+        <input type="text" id="prompt" name="prompt" maxlength="500" required autocomplete="off"
+               placeholder="Cordless drills and drill bits for home and workshop" value="<%= @prompt %>">
+        <button type="submit" class="button">Build my store</button>
       </div>
-      <div class="feature reveal"><h3>Shipping to the door</h3><p>Shiprocket rates at checkout, shipping zones, invoices and packing slips.</p></div>
-      <div class="feature reveal"><h3>Your own domain, free SSL</h3><p>Add two DNS records. <%= platform_name %> checks them and secures your site.</p></div>
-      <div class="feature reveal"><h3>SEO built in</h3><p>Search-ready titles and descriptions, clean web addresses and fast pages.</p></div>
-      <div class="feature reveal"><h3>Private by design</h3><p>Every store has its own separate database. Your data is never mixed with anyone else's.</p></div>
-    </div>
+    <% end %>
+    <p class="start-switch">Already selling online? <button type="button" data-open-move>Move your store →</button></p>
   </div>
-</section>
-
-<!-- ============ PRICING ============ -->
-<section class="section" id="pricing" aria-labelledby="pricing-title">
-  <div class="wrap">
-    <p class="kicker reveal">Pricing</p>
-    <h2 class="reveal" id="pricing-title">Free for <%= TelloraPlans.trial_months %> months. Every feature.</h2>
-    <p class="intro reveal">No card needed. After the free period, choose the plan that fits and pay once every <%= TelloraPlans.billing_months %> months.</p>
-
-    <div class="pricing-bar">
-      <p class="pricing-note">Prices are for <%= TelloraPlans.billing_months %> months, billed after your free period.</p>
-      <% if currency_keys.size > 1 %>
-        <div class="currency" role="group" aria-label="Currency">
-          <% currency_keys.each_with_index do |code, i| %>
-            <button type="button" data-currency="<%= code %>" aria-pressed="<%= i.zero? %>"><%= TelloraPlans.currencies.dig(code, 'label') || code %></button>
-          <% end %>
-        </div>
-      <% end %>
-    </div>
-
-    <div class="plans">
-      <% plans.each do |plan| %>
-        <article class="plan<%= ' plan-popular' if plan['popular'] %><%= ' plan-contact-card' if plan['contact'] %>" aria-labelledby="plan-<%= plan['key'] %>">
-          <% if plan['popular'] %><span class="plan-badge">Most popular</span><% end %>
-          <h3 id="plan-<%= plan['key'] %>"><%= plan['name'] %></h3>
-          <p class="plan-for"><%= plan['for'] %></p>
-          <% if plan['contact'] %>
-            <p class="plan-trial">&nbsp;</p>
-            <p class="plan-contact">Let's talk</p>
-            <p class="plan-monthly">Custom price for your business</p>
-          <% else %>
-            <p class="plan-trial">Free for <%= TelloraPlans.trial_months %> months, then</p>
-            <% currency_keys.each_with_index do |code, i| %>
-              <div data-price="<%= code %>"<%= ' hidden' unless i.zero? %>>
-                <p class="plan-price"><%= TelloraPlans.price_label(plan, code) %> <small>/ <%= TelloraPlans.billing_months %> months</small></p>
-                <p class="plan-monthly">About <%= TelloraPlans.monthly_label(plan, code) %> a month</p>
-              </div>
-            <% end %>
-          <% end %>
-          <ul>
-            <% Array(plan['highlights']).each do |item| %>
-              <li><%= item %></li>
-            <% end %>
-          </ul>
-          <% if plan['contact'] %>
-            <a class="button button-quiet" href="mailto:<%= TelloraPlans.contact_email %>?subject=<%= ERB::Util.url_encode("#{platform_name} Enterprise") %>">Contact us</a>
-          <% else %>
-            <a class="button<%= ' button-quiet' unless plan['popular'] %>" href="#build" data-start-free>Start free</a>
-          <% end %>
-        </article>
-      <% end %>
-    </div>
-
-    <details class="more">
-      <summary>Compare all features</summary>
-      <div class="compare-wrap" role="region" aria-label="Compare plans" tabindex="0">
-        <table class="compare">
-          <thead>
-            <tr>
-              <th scope="col"><span class="sr-only">Feature</span></th>
-              <% plans.each do |plan| %><th scope="col"><%= plan['name'] %></th><% end %>
-            </tr>
-          </thead>
-          <tbody>
-            <% TelloraPlans.compare.each do |row| %>
-              <tr>
-                <th scope="row"><%= row['label'] %></th>
-                <% plans.each do |plan| %>
-                  <% value = row[plan['key']] %>
-                  <td>
-                    <% if value == true %><span class="yes" role="img" aria-label="Included"></span>
-                    <% elsif value == false || value.nil? %><span aria-label="Not included">–</span>
-                    <% else %><%= value %><% end %>
-                  </td>
-                <% end %>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
+  <div class="start-panel" id="move-store" hidden>
+    <h2>Move your store</h2>
+    <p class="dialog-sub">Paste your store's address. We copy your design and products, and you compare before you sign up.</p>
+    <%= form_with url: platform_import_copy_path, method: :post, id: 'move-form', data: { turbo: false } do %>
+      <label class="field" for="move-address">Your current store's web address</label>
+      <div class="field-row">
+        <input type="text" id="move-address" name="address" required inputmode="url" autocomplete="url"
+               autocapitalize="off" spellcheck="false" placeholder="yourstore.com">
+        <button type="submit" class="button">Copy my store</button>
       </div>
-      <div class="free-grid">
-        <% TelloraPlans.included.each do |group| %>
-          <section aria-label="<%= group['title'] %>">
-            <h4><%= group['title'] %></h4>
-            <ul>
-              <% Array(group['items']).each do |item| %><li><%= item %></li><% end %>
-            </ul>
-          </section>
-        <% end %>
-      </div>
-    </details>
+      <label class="rights">
+        <input type="checkbox" name="rights" value="1" required>
+        <span>This is my store, or I have the right to use its design and content.</span>
+      </label>
+    <% end %>
+    <p class="start-switch"><button type="button" data-start-free>← Start a new store instead</button></p>
   </div>
-</section>
-
-<!-- ============ FAQ ============ -->
-<section class="section section-white" id="questions" aria-labelledby="questions-title">
-  <div class="wrap">
-    <p class="kicker reveal">Questions</p>
-    <h2 class="reveal" id="questions-title">Questions, answered.</h2>
-    <div class="faq">
-      <details>
-        <summary>Is it really free for <%= TelloraPlans.trial_months %> months?</summary>
-        <p>Yes. You get every feature for <%= TelloraPlans.trial_months %> months without paying and without adding a card. Before the free period ends, we remind you to choose a plan. If you don't, your store pauses; nothing is deleted, and choosing a plan brings it back.</p>
-      </details>
-      <details>
-        <summary>Can I move my existing Shopify or WooCommerce store?</summary>
-        <p>Yes. Paste your store's address. We copy your design, import your products and keep your old product and category links working. You see your store and the copy side by side before you sign up.</p>
-      </details>
-      <details>
-        <summary>How does billing work after the free period?</summary>
-        <p>You pay once every <%= TelloraPlans.billing_months %> months for the plan you choose. You can move to a bigger or smaller plan whenever you need to. <%= platform_name %> takes no commission on your sales on any plan.</p>
-      </details>
-      <details>
-        <summary>What counts as a home page theme change?</summary>
-        <p>A new AI design for your home page, or switching to a different style family. Changing your text, photos, products, logo and colours is free and unlimited on every plan.</p>
-      </details>
-      <details>
-        <summary>Do I need design or coding skills?</summary>
-        <p>No. You describe your business in your own words and the store is built for you. Later changes work the same way: you ask, and the AI makes them.</p>
-      </details>
-      <details>
-        <summary>Which languages can I use?</summary>
-        <p>Any language you can write in. Describe your store in the language that comes naturally; the AI understands it.</p>
-      </details>
-      <details>
-        <summary>Can I use my own domain?</summary>
-        <p>Yes. Your store starts on its own address. When you are ready, enter your domain, add the two DNS records <%= platform_name %> shows you, and it connects with a free SSL certificate.</p>
-      </details>
-      <details>
-        <summary>Who owns my store's data?</summary>
-        <p>You do. Each store's products, orders and customers are kept in their own separate database, apart from every other store on the platform.</p>
-      </details>
-    </div>
-  </div>
-</section>
-
-<!-- ============ CLOSING ============ -->
-<section class="section closing" aria-labelledby="closing-title">
-  <div class="wrap">
-    <h2 id="closing-title">Your store is one sentence away.</h2>
-    <p class="intro">Start new, or bring the store you already have.</p>
-    <div class="closing-actions">
-      <a class="button" href="#build" data-start-free>Build my store, free →</a>
-      <a class="button button-quiet" href="#move-store" data-open-move>Move my store</a>
-    </div>
-  </div>
-</section>
+</dialog>
 
 <script>
   (function () {
-    document.documentElement.classList.add('js');
-    var DOMAIN = <%= raw preview_domain.to_json %>;
-    var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var dialog = document.getElementById('start-dialog');
+    var newBox = document.getElementById('start-new'), moveBox = document.getElementById('move-store');
+    var promptEl = document.getElementById('prompt'), moveEl = document.getElementById('move-address');
 
-    var FAMILIES = {
-      warm: { name: 'Warm Artisan', fits: 'Coffee, tea, food and handmade goods', art: 'Warm, earthy,<br>made by hand',
-        vars: { '--s-bg': '#F4EDE3', '--s-ink': '#2A1A12', '--s-font': 'Georgia, serif', '--s-hero': 'linear-gradient(120deg,#5A3220,#B87445 60%,#E6B886)', '--s-p1': 'linear-gradient(150deg,#C98B5B,#6B3A22)', '--s-p2': 'linear-gradient(150deg,#E2C3A0,#A06A43)', '--s-p3': 'linear-gradient(150deg,#7E5639,#3A2216)' } },
-      luxury: { name: 'Editorial Luxury', fits: 'Jewellery, fashion and beauty', art: 'Quiet, refined,<br>editorial',
-        vars: { '--s-bg': '#FBFAF8', '--s-ink': '#161514', '--s-font': "'Palatino Linotype', Palatino, Georgia, serif", '--s-hero': 'linear-gradient(120deg,#1B1A18,#4A4335 55%,#A8925E)', '--s-p1': 'linear-gradient(150deg,#D9D2C4,#8F8470)', '--s-p2': 'linear-gradient(150deg,#2B2A27,#5E5748)', '--s-p3': 'linear-gradient(150deg,#C9B48A,#7A6232)' } },
-      minimal: { name: 'Modern Minimal', fits: 'Electronics, sports and gadgets', art: 'Clean. Sharp.<br>Fast.',
-        vars: { '--s-bg': '#FFFFFF', '--s-ink': '#111111', '--s-font': "'Inter Tight', sans-serif", '--s-hero': 'linear-gradient(120deg,#1A1F2E,#2E5BFF)', '--s-p1': 'linear-gradient(150deg,#F0F1F4,#C9CDD6)', '--s-p2': 'linear-gradient(150deg,#2E5BFF,#1A2F8A)', '--s-p3': 'linear-gradient(150deg,#1A1A1A,#4A4A4A)' } }
-    };
-
-    var DEMOS = [
-      { chip: 'Coffee from Coorg', prompt: 'Single-origin coffee beans and brewing gear from Coorg', slug: 'aurabrew', tag: 'Small-batch coffee, roasted in Coorg', family: 'warm' },
-      { chip: 'Silver jewellery, Jaipur', prompt: 'Handmade silver jewellery from Jaipur', slug: 'kesari', tag: 'Silver, shaped by hand in Jaipur', family: 'luxury' },
-      { chip: 'Running shoes', prompt: 'Running shoes for road and trail', slug: 'stridelab', tag: 'Built for the city. Tuned for speed.', family: 'minimal' }
-    ];
-
-    function applyFamily(el, key) { var v = FAMILIES[key].vars; for (var k in v) el.style.setProperty(k, v[k]); }
-    function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-
-    /* ---------- start card tabs ---------- */
-    var tabButtons = [].slice.call(document.querySelectorAll('[data-start-tab]'));
-    function selectTab(name, focus) {
-      tabButtons.forEach(function (b) {
-        var on = b.getAttribute('data-start-tab') === name;
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-        b.tabIndex = on ? 0 : -1;
-        document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
-        if (on && focus) b.focus();
-      });
-    }
-    tabButtons.forEach(function (b, i) {
-      b.addEventListener('click', function () { selectTab(b.getAttribute('data-start-tab')); });
-      b.addEventListener('keydown', function (e) {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        var next = tabButtons[(i + (e.key === 'ArrowRight' ? 1 : tabButtons.length - 1)) % tabButtons.length];
-        selectTab(next.getAttribute('data-start-tab'), true);
-      });
-    });
-    function openMove() {
-      selectTab('move');
-      var card = document.getElementById('move-store');
-      card.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
-      setTimeout(function () { document.getElementById('move-address').focus({ preventScroll: true }); }, reduceMotion ? 0 : 450);
-    }
-    document.querySelectorAll('[data-open-move]').forEach(function (a) {
-      a.addEventListener('click', function (e) { e.preventDefault(); openMove(); history.replaceState(null, '', '#move-store'); });
-    });
-    if (location.hash === '#move-store') selectTab('move');
-
-    /* ---------- building demo (illustration) ---------- */
-    var store = document.getElementById('demo-store'), host = document.getElementById('demo-host'), tag = document.getElementById('demo-tag');
-    var logItems = [].slice.call(document.querySelectorAll('#demo-log li'));
-    var promptEl = document.getElementById('prompt'), tryEl = document.getElementById('try');
-    var timers = [], current = 0;
-    function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
-    function show(i) {
-      timers.forEach(clearTimeout); timers = []; current = i;
-      var d = DEMOS[i];
-      applyFamily(store, d.family);
-      host.textContent = d.slug + '.' + DOMAIN;
-      tag.textContent = d.tag;
-      [].forEach.call(tryEl.querySelectorAll('button'), function (b, j) { b.setAttribute('aria-pressed', j === i ? 'true' : 'false'); });
-      if (reduceMotion) { logItems.forEach(function (li) { li.className = 'done'; }); return; }
-      logItems.forEach(function (li) { li.className = ''; });
-      logItems.forEach(function (li, n) {
-        later(function () { li.className = 'active'; if (n > 0) logItems[n - 1].className = 'done'; }, 300 + n * 900);
-      });
-      later(function () { logItems[logItems.length - 1].className = 'done'; }, 300 + logItems.length * 900);
-      later(function () { show((current + 1) % DEMOS.length); }, 300 + logItems.length * 900 + 2800);
-    }
-    DEMOS.forEach(function (d, i) {
-      var b = el('button', null, d.chip);
-      b.type = 'button';
-      b.addEventListener('click', function () { promptEl.value = d.prompt; show(i); promptEl.focus(); });
-      tryEl.appendChild(b);
-    });
-    show(0);
-
-    /* ---------- examples and design families ---------- */
-    var examples = document.getElementById('examples');
-    DEMOS.forEach(function (d) {
-      var card = el('div', 'example reveal');
-      applyFamily(card, d.family);
-      var top = el('div', 'example-top');
-      top.appendChild(el('small', null, d.slug + '.' + DOMAIN));
-      top.appendChild(el('strong', null, d.tag));
-      var body = el('div', 'example-body');
-      body.appendChild(el('span', null, 'From the sentence'));
-      body.appendChild(el('p', null, '"' + d.prompt + '"'));
-      card.appendChild(top); card.appendChild(body);
-      examples.appendChild(card);
-    });
-    var families = document.getElementById('families');
-    Object.keys(FAMILIES).forEach(function (key) {
-      var f = FAMILIES[key], card = el('div', 'family reveal');
-      applyFamily(card, key);
-      var art = el('div', 'family-art'); art.innerHTML = f.art;
-      card.appendChild(art);
-      card.appendChild(el('h3', null, f.name));
-      card.appendChild(el('p', null, f.fits));
-      families.appendChild(card);
-    });
-
-    /* ---------- pricing: visitor's currency (rupees in India), switchable ---------- */
-    (function () {
-      var buttons = document.querySelectorAll('.currency [data-currency]');
-      if (!buttons.length) return;
-      function pick(code) {
-        document.querySelectorAll('[data-price]').forEach(function (p) { p.hidden = p.getAttribute('data-price') !== code; });
-        buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-currency') === code ? 'true' : 'false'); });
-        try { localStorage.setItem('tellora-currency', code); } catch (e) {}
+    function open(which) {
+      newBox.hidden = which !== 'new';
+      moveBox.hidden = which !== 'move';
+      if (!dialog.open) {
+        if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
       }
-      var saved = null, zone = '';
-      try { saved = localStorage.getItem('tellora-currency'); } catch (e) {}
-      try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
-      var want = saved || ((zone === 'Asia/Kolkata' || zone === 'Asia/Calcutta') ? 'INR' : 'USD');
-      if (!document.querySelector('.currency [data-currency="' + want + '"]')) want = buttons[0].getAttribute('data-currency');
-      pick(want);
-      buttons.forEach(function (b) { b.addEventListener('click', function () { pick(b.getAttribute('data-currency')); }); });
-    })();
-
-    /* ---------- "Start free" buttons open the first tab and focus the sentence box ---------- */
-    document.querySelectorAll('[data-start-free]').forEach(function (a) {
-      a.addEventListener('click', function () {
-        selectTab('new');
-        setTimeout(function () { promptEl.focus({ preventScroll: true }); }, reduceMotion ? 0 : 450);
-      });
-    });
-
-    /* ---------- reveal on scroll ---------- */
-    var revealed = document.querySelectorAll('.reveal');
-    if ('IntersectionObserver' in window) {
-      var io = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('seen'); io.unobserve(e.target); } });
-      }, { threshold: 0.12 });
-      revealed.forEach(function (n) { io.observe(n); });
-    } else {
-      revealed.forEach(function (n) { n.classList.add('seen'); });
+      setTimeout(function () { (which === 'new' ? promptEl : moveEl).focus(); }, 50);
     }
+    function close() { if (dialog.close) dialog.close(); else dialog.removeAttribute('open'); }
+
+    // "Start free" buttons (here and in the header): the "What do you sell?" pop-up
+    document.querySelectorAll('[data-start-free]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); open('new'); });
+    });
+    // "Move your store" links: the web address pop-up
+    document.querySelectorAll('[data-open-move]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); open('move'); });
+    });
+    document.querySelectorAll('[data-close-dialog]').forEach(function (b) { b.addEventListener('click', close); });
+    dialog.addEventListener('click', function (e) { if (e.target === dialog) close(); });
+
+    // Back from the form with a message, or arriving by a link to a form: open it
+    if (location.hash === '#move-store') open('move');
+    else if (location.hash === '#build' || document.querySelector('#start-new .flash')) open('new');
   })();
 </script>

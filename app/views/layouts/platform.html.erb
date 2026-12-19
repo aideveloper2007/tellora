@@ -16,25 +16,29 @@
   <style>
     :root {
       /* Warm light theme: cream paper, dark brown ink, orange for actions */
-      --ink: #1f140c;          /* headings and body text, dark sections */
-      --ink-soft: #3d2c20;
+      --ink: #1d1410;          /* headings and body text, dark sections */
+      --ink-soft: #3b2f28;
       --ink-2: #2e2118;        /* cards on dark sections */
       --ink-3: #4a372a;        /* lines on dark sections */
       --paper: #fffaf5;        /* page background */
-      --mist: #fff3e8;         /* soft sections and chips */
-      --line: #f0e2d3;
-      --muted: #5c4a3d;
-      --dim: #7a6555;
-      --ember: #f97316;        /* buttons, active tabs (always with dark text) */
-      --ember-2: #fb923c;
-      --ember-text: #c2410c;   /* orange used for text on light backgrounds */
-      --marigold: #f97316;     /* old name, used by other platform pages */
-      --live: #22a061;
+      --mist: #fff1e6;         /* soft sections and chips */
+      --line: #f0e2d6;
+      --muted: #5d5048;
+      --dim: #7a6b61;
+      --ember: #f2661b;        /* bright orange: big headline words, icons, number circles */
+      --ember-2: #ff8a3d;
+      --action: #d9500a;       /* buttons and small orange text: readable with white text */
+      --action-2: #c44808;
+      --ember-text: #c2410c;   /* orange used for small text on light backgrounds */
+      --marigold: #f2661b;     /* old name, used by other platform pages */
+      --live: #1f9d55;
       --danger: #b42318;
+      --deep: #26170e;         /* dark brown bands */
+      --deep-2: #3a2416;
 
       --line-dark: #4a372a;
       --text-dark: #fff7ef;
-      --muted-dark: #d6c6b8;
+      --muted-dark: #dccbbf;
 
       --font-display: 'Inter Tight', 'Segoe UI', system-ui, sans-serif;
       --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
@@ -46,7 +50,7 @@
       --step-3: 2.2rem;
       --step-4: clamp(2.3rem, 1.5rem + 2.8vw, 3.7rem);
 
-      --page: 75rem;
+      --page: 77.5rem;
       --gutter: clamp(1.25rem, 4vw, 2rem);
       --radius-s: 8px;
       --radius-l: 20px;
@@ -72,67 +76,73 @@
     h1, h2, h3, h4 { font-family: var(--font-display); line-height: 1.05; margin: 0; letter-spacing: -0.025em; }
     p { margin: 0; }
     a { color: inherit; }
+    img { max-width: 100%; }
 
-    :focus-visible { outline: 3px solid var(--ember-text); outline-offset: 3px; border-radius: 4px; }
+    :focus-visible { outline: 3px solid var(--action); outline-offset: 3px; border-radius: 4px; }
 
-    .wrap { max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter); }
+    .wrap { max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 
     .skip { position: absolute; left: -999px; }
-    .skip:focus { left: var(--gutter); top: 0.75rem; background: var(--ember); color: var(--ink); padding: 0.5rem 0.9rem; z-index: 100; border-radius: 6px; }
+    .skip:focus { left: var(--gutter); top: 0.75rem; background: var(--action); color: #fff; padding: 0.5rem 0.9rem; z-index: 100; border-radius: 6px; }
 
-    /* Buttons: orange with dark text (white on this orange is too hard to read) */
+    /* Buttons: deep orange with white text (readable), rounded pills */
     .button {
       display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-      font: 600 0.95rem/1 var(--font-body);
-      padding: 0.95rem 1.35rem;
-      min-height: 2.75rem;
-      border-radius: 12px;
+      font: 600 0.98rem/1 var(--font-body);
+      padding: 0.95rem 1.4rem;
+      min-height: 2.9rem;
+      border-radius: 999px;
       border: 0;
-      background: var(--ember);
-      color: var(--ink);
+      background: var(--action);
+      color: #fff;
       text-decoration: none; cursor: pointer;
       white-space: nowrap;
+      box-shadow: 0 8px 20px -10px rgba(217, 80, 10, 0.8);
       transition: background 0.15s ease, transform 0.15s ease;
     }
-    .button:hover { background: var(--ember-2); transform: translateY(-1px); }
-    .button-quiet { background: #fff; color: var(--ink); border: 1.5px solid var(--ink); }
+    .button:hover { background: var(--action-2); transform: translateY(-1px); }
+    .button-quiet { background: #fff; color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 14px -8px rgba(0, 0, 0, 0.25); }
     .button-quiet:hover { background: var(--mist); }
+
+    .brand { display: inline-flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--ink); font: 800 1.45rem/1 var(--font-display); letter-spacing: -0.035em; }
+    .brand i { width: 2.1rem; height: 2.1rem; border-radius: 10px; background: linear-gradient(135deg, var(--ember-2), var(--ember)); display: grid; place-items: center; }
+    .brand i svg { width: 1.15rem; height: 1.15rem; stroke: #fff; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
     /* Header */
     .site-header {
       position: sticky; top: 0; z-index: 50;
-      background: rgba(255, 250, 245, 0.92);
+      background: rgba(255, 250, 245, 0.9);
       -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid rgba(240, 226, 214, 0.7);
     }
-    .site-header .wrap { display: flex; align-items: center; gap: 2rem; min-height: 4.25rem; }
-    .brand { display: inline-flex; align-items: center; gap: 0.6rem; text-decoration: none; color: var(--ink); font: 800 1.35rem/1 var(--font-display); letter-spacing: -0.03em; }
-    .brand i { width: 1.35rem; height: 1.35rem; border-radius: 7px; background: var(--ember); }
-    .site-nav { display: flex; gap: 1.6rem; }
-    .site-nav a { text-decoration: none; color: var(--muted); font-weight: 500; font-size: 0.92rem; }
-    .site-nav a:hover { color: var(--ink); }
-    .header-cta { margin-left: auto; display: flex; align-items: center; gap: 1rem; }
-    .header-cta .button { padding: 0.7rem 1.1rem; font-size: 0.88rem; border-radius: 999px; }
-    .header-link { color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.88rem; }
-    .header-link:hover { color: var(--ember-text); }
+    .site-header .wrap { display: flex; align-items: center; gap: 2.4rem; min-height: 4.6rem; }
+    .site-nav { display: flex; gap: 2rem; }
+    .site-nav a { text-decoration: none; color: var(--ink-soft); font-weight: 500; font-size: 0.94rem; }
+    .site-nav a:hover { color: var(--action); }
+    .header-cta { margin-left: auto; display: flex; align-items: center; gap: 1.2rem; }
+    .header-cta .button { padding: 0.75rem 1.2rem; min-height: 2.6rem; font-size: 0.9rem; }
+    .header-link { color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.92rem; }
+    .header-link:hover { color: var(--action); }
     @media (max-width: 360px) { .header-link { display: none; } }
-    @media (max-width: 960px) { .site-nav { display: none; } }
+    @media (max-width: 1000px) { .site-nav { display: none; } }
 
     /* Flash */
     .flash { background: #fdecea; color: var(--danger); border: 1px solid #f4c7c3; padding: 0.75rem 1rem; border-radius: var(--radius-s); margin-bottom: 1.25rem; }
 
     /* Footer */
-    .site-footer { background: var(--ink); color: var(--muted-dark); font-size: var(--step--1); }
-    .site-footer .wrap { display: flex; flex-wrap: wrap; gap: 2.5rem; padding-top: 3.5rem; padding-bottom: 2rem; }
-    .site-footer .brand { color: var(--text-dark); font-size: 1.3rem; }
+    .site-footer { background: var(--deep); color: var(--muted-dark); font-size: 0.92rem; margin-top: 0; }
+    .site-footer > .wrap { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: 2rem; padding-top: 3.8rem; padding-bottom: 2.2rem; }
+    @media (max-width: 800px) { .site-footer > .wrap { grid-template-columns: 1fr 1fr; } .footer-about { grid-column: 1 / -1; } }
+    .site-footer .brand { color: #fff; }
     .footer-about { flex: 2 1 16rem; }
-    .footer-about p { margin-top: 0.8rem; max-width: 19rem; line-height: 1.6; }
-    .footer-col { flex: 1 1 9rem; display: flex; flex-direction: column; gap: 0.5rem; }
-    .footer-col strong { color: var(--text-dark); font-weight: 600; margin-bottom: 0.2rem; }
-    .site-footer a { color: var(--muted-dark); text-decoration: none; }
-    .site-footer a:hover { color: var(--text-dark); }
+    .footer-about p { margin-top: 0.9rem; max-width: 19rem; line-height: 1.6; color: #b9a89c; }
+    .footer-col { flex: 1 1 9rem; display: flex; flex-direction: column; gap: 0.55rem; }
+    .footer-col strong { color: #fff; font-weight: 600; margin-bottom: 0.3rem; }
+    .site-footer a { color: #b9a89c; text-decoration: none; }
+    .site-footer a:hover { color: #fff; }
     .footer-base { border-top: 1px solid var(--line-dark); }
-    .footer-base .wrap { padding-top: 1.1rem; padding-bottom: 1.5rem; color: #b8a797; font-size: 0.82rem; }
+    .footer-base .wrap { padding-top: 1.2rem; padding-bottom: 1.6rem; color: #a2918a; font-size: 0.84rem; }
+    .footer-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
   <%= yield :head %>
 </head>
@@ -141,13 +151,13 @@
 
   <header class="site-header">
     <div class="wrap">
-      <a class="brand" href="<%= platform_landing_path %>"><i aria-hidden="true"></i><%= platform_name.downcase %></a>
+      <a class="brand" href="<%= platform_landing_path %>"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg></i><%= platform_name.downcase %></a>
       <nav class="site-nav" aria-label="Main">
-        <a href="<%= platform_landing_path(anchor: 'how') %>">How it works</a>
-        <a href="<%= platform_landing_path(anchor: 'move') %>">Move your store</a>
+        <a href="<%= platform_landing_path(anchor: 'product') %>">Product</a>
         <a href="<%= platform_landing_path(anchor: 'designs') %>">Designs</a>
         <a href="<%= platform_landing_path(anchor: 'pricing') %>">Pricing</a>
-        <a href="<%= platform_landing_path(anchor: 'questions') %>">FAQ</a>
+        <a href="<%= platform_landing_path(anchor: 'move-store') %>" data-open-move>Move your store</a>
+        <a href="<%= platform_landing_path(anchor: 'questions') %>">Help</a>
       </nav>
       <div class="header-cta">
         <a class="header-link" href="<%= platform_login_path %>">Log in</a>
@@ -163,28 +173,35 @@
   <footer class="site-footer">
     <div class="wrap">
       <div class="footer-about">
-        <span class="brand"><i aria-hidden="true"></i><%= platform_name.downcase %></span>
-        <p>AI online store builder. Start a new store from one sentence, or move the one you already have.</p>
+        <span class="brand"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg></i><%= platform_name.downcase %></span>
+        <p>Describe your shop. We build the store.</p>
       </div>
       <nav class="footer-col" aria-label="Product">
         <strong>Product</strong>
-        <a href="<%= platform_landing_path(anchor: 'how') %>">How it works</a>
+        <a href="<%= platform_landing_path(anchor: 'product') %>">Store builder</a>
         <a href="<%= platform_landing_path(anchor: 'designs') %>">Designs</a>
         <a href="<%= platform_landing_path(anchor: 'pricing') %>">Pricing</a>
-        <a href="<%= platform_landing_path(anchor: 'questions') %>">FAQ</a>
       </nav>
-      <nav class="footer-col" aria-label="Move">
-        <strong>Already selling?</strong>
-        <a href="<%= platform_landing_path(anchor: 'move-store') %>" data-open-move>Move by web address</a>
-        <a href="<%= platform_import_path %>">Move by screenshots</a>
+      <nav class="footer-col" aria-label="Sell">
+        <strong>Sell</strong>
+        <a href="<%= platform_landing_path(anchor: 'everything') %>">Payments</a>
+        <a href="<%= platform_landing_path(anchor: 'everything') %>">Shipping</a>
+        <a href="<%= platform_landing_path(anchor: 'move-store') %>" data-open-move>Move your store</a>
       </nav>
-      <nav class="footer-col" aria-label="Contact">
-        <strong>Contact</strong>
-        <a href="mailto:<%= TelloraPlans.contact_email %>"><%= TelloraPlans.contact_email %></a>
+      <nav class="footer-col" aria-label="Help">
+        <strong>Help</strong>
+        <a href="<%= platform_landing_path(anchor: 'questions') %>">Help centre</a>
+        <a href="mailto:<%= TelloraPlans.contact_email %>">Contact</a>
+      </nav>
+      <nav class="footer-col" aria-label="Company">
+        <strong>Company</strong>
+        <a href="<%= platform_landing_path(anchor: 'product') %>">About</a>
+        <a href="mailto:<%= TelloraPlans.contact_email %>?subject=Privacy%20policy">Privacy policy</a>
+        <a href="mailto:<%= TelloraPlans.contact_email %>?subject=Terms%20of%20service">Terms of service</a>
       </nav>
     </div>
     <div class="footer-base">
-      <div class="wrap">&copy; <%= Time.current.year %> <%= platform_name %></div>
+      <div class="wrap footer-bottom"><span>&copy; <%= Time.current.year %> <%= platform_name %>. All rights reserved.</span><span>Made in India</span></div>
     </div>
   </footer>
 </body>
