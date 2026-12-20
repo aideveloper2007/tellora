@@ -29,54 +29,7 @@
     <% shown = count > across ? products.first(count - count % across) : products %>
     <ul class="pro-grid pro-grid--<%= across %>">
       <% shown.each do |product| %>
-        <% url = spree.product_path(product) %>
-        <% sale = tl_sale_label(product) %>
-        <% was = tl_compare_price(product) %>
-        <% saving = tl_saving(product) %>
-        <% quick = tl_quick_add_variant(product) %>
-        <% stock = tl_stock_note(product) %>
-        <% specs = tl_product_specs(product) %>
-        <% category = tl_product_category(product) %>
-        <li class="pro-card">
-          <div class="pro-card-media">
-            <a class="pro-card-cover" href="<%= url %>" data-turbo-frame="_top" tabindex="-1" aria-hidden="true">
-              <%= render 'storefront_sections/photo', image: product.default_image, width: 600, height: 600, alt: '', label: product.name, klass: 'pro-card-photo' %>
-            </a>
-            <div class="pro-tags">
-              <% if !product.available? %>
-                <span class="pro-tag pro-tag--dark"><%= Spree.t(:sold_out, default: 'Sold out') %></span>
-              <% elsif sale %>
-                <span class="pro-tag pro-tag--sale"><%= sale %></span>
-              <% end %>
-            </div>
-            <% wish = product.respond_to?(:first_or_default_variant) ? product.first_or_default_variant(current_currency) : product.default_variant %>
-            <% if wish %>
-              <div class="pro-card-wish"><%= render 'spree/products/add_to_wishlist', variant: wish, css_classes: 'tl-wish-btn', icon_size: 18 %></div>
-            <% end %>
-          </div>
-          <div class="pro-card-body">
-            <% if category.present? %><p class="pro-card-meta"><%= category %></p><% end %>
-            <h3 class="pro-card-title"><a href="<%= url %>" data-turbo-frame="_top"><%= product.name %></a></h3>
-            <% if specs.any? %>
-              <p class="pro-specs"><% specs.each do |spec| %><span><%= spec %></span><% end %></p>
-            <% end %>
-            <p class="pro-price-row">
-              <span class="pro-price"><%= tl_price(product) %></span>
-              <% if was.present? %><s class="pro-was"><span class="tl-sr"><%= Spree.t(:regular_price, default: 'Regular price') %></span><%= was %></s><% end %>
-              <% if saving.present? %><span class="pro-save"><%= Spree.t(:you_save, default: 'Save') %> <%= saving %></span><% end %>
-            </p>
-            <% if stock %><p class="pro-stock<%= ' pro-stock--low' if stock[:low] %>"><%= stock[:text] %></p><% end %>
-            <div class="pro-card-actions">
-              <% if quick %>
-                <%= button_to safe_join([tl_icon('cart'), Spree.t(:add_to_cart, default: 'Add to cart')], ' '), spree.line_items_path,
-                              params: { variant_id: quick.id, quantity: 1 }, method: :post,
-                              class: 'pro-btn pro-btn-accent pro-btn-block', form_class: 'tl-card-form', form: { data: { turbo_stream: true } } %>
-              <% else %>
-                <a class="pro-btn pro-btn-line pro-btn-block" href="<%= url %>" data-turbo-frame="_top"><%= product.available? ? Spree.t(:choose_options, default: 'Choose options') : Spree.t(:view_product, default: 'View product') %></a>
-              <% end %>
-            </div>
-          </div>
-        </li>
+        <%= render 'storefront_sections/pro_card', product: product %>
       <% end %>
     </ul>
   </div>

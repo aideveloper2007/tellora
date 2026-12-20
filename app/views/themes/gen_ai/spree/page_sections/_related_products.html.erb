@@ -1,0 +1,33 @@
+<%# "You may also like" under a product: Spree 5.1.0's carousel, or the hand-made theme's (pro):
+    a row of the theme's product cards. %>
+<% loaded ||= false %>
+<% products ||= [] %>
+<% if tl_pro? %>
+<% if section && loaded && products.present? %>
+  <% shown = products.to_a.first(4) %>
+  <div class="<%= tl_pro_classes %> pro-related animate-fadeIn" style="<%= section_styles(section) %>">
+    <div class="page-container">
+      <h2 class="pro-h2"><%= section.preferred_heading.presence || Spree.t(:you_may_also_like, default: 'You may also need') %></h2>
+      <div class="pro-plp-grid pro-related-grid">
+        <% shown.each do |product| %>
+          <%= render 'storefront_sections/pro_card', product: product, tag: 'div' %>
+        <% end %>
+      </div>
+    </div>
+  </div>
+<% end %>
+<% else %>
+
+<% if section && loaded && products.present? %>
+  <div style="<%= section_styles(section) %>" class="animate-fadeIn">
+    <div class="page-container">
+      <%= render partial: 'spree/products/swiper', locals: {
+        section: section,
+        products: products,
+        heading: section.preferred_heading,
+        arrows_on_top: true
+      } %>
+    </div>
+  </div>
+<% end %>
+<% end %>

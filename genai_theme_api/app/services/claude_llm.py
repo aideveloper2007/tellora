@@ -1087,6 +1087,11 @@ Rules:
 - Price: realistic retail price in {currency}, as a number (no currency symbol)
 - Category: short category name (use 3-5 different categories across the products)
 - Pick products that are easy to show in a photo on their own (a helmet, a jacket, a saddle), not tiny parts
+- specs: 4-6 key specifications a shopper compares, as name and short value, realistic for this exact
+  product, for example [{{"name": "Voltage", "value": "18V"}}, {{"name": "Chuck size", "value": "13 mm"}},
+  {{"name": "Battery", "value": "2.0Ah Li-ion"}}] for a cordless drill, or
+  [{{"name": "Material", "value": "Cotton"}}, {{"name": "Fit", "value": "Regular"}}] for a shirt.
+  Values under 25 characters, no marketing words, no prices
 
 Photo words (we search a free stock photo site, so use plain everyday English):
 - image_search: 2-4 words describing a photo of exactly this kind of item, including what it is for,
@@ -1109,7 +1114,7 @@ Store-wide photo words:
 Return ONLY JSON in this shape, no markdown:
 {{"subject": "one lowercase word for what the whole store is about, e.g. bicycle",
   "photo_context": ["..."], "photo_avoid_all": ["..."],
-  "products": [{{"name": "...", "description": "...", "price": 19.99, "category": "...", "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}],
+  "products": [{{"name": "...", "description": "...", "price": 19.99, "category": "...", "specs": [{{"name": "...", "value": "..."}}], "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}],
   "categories": [{{"name": "...", "image_search": "...", "photo_must": ["..."], "photo_avoid": ["..."]}}]}}"""
 
         response = self._create_message(max_tokens=8000, messages=[{"role": "user", "content": prompt}])
@@ -1136,6 +1141,7 @@ Return ONLY JSON in this shape, no markdown:
                 "description": str(item.get("description", ""))[:2000],
                 "price": price,
                 "category": str(item.get("category") or "General")[:100],
+                "specs": self._product_specs(item.get("specs")),
                 "image_search": str(item.get("image_search") or store_type)[:100],
                 "photo_must": self._photo_words(item.get("photo_must")),
                 "photo_avoid": self._photo_words(item.get("photo_avoid")),
@@ -1153,6 +1159,24 @@ Return ONLY JSON in this shape, no markdown:
 
         logger.info(f"Generated {len(products)} sample products for store type '{store_type}'")
         return products
+
+    @staticmethod
+    def _product_specs(raw: Any) -> List[Dict[str, str]]:
+        """Up to 6 {name, value} specifications (saved as the product's properties)."""
+        specs: List[Dict[str, str]] = []
+        seen = set()
+        for entry in raw if isinstance(raw, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            name = " ".join(str(entry.get("name") or "").split())[:40]
+            value = " ".join(str(entry.get("value") or "").split())[:60]
+            if not name or not value or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            specs.append({"name": name, "value": value})
+            if len(specs) == 6:
+                break
+        return specs
 
     # ------------------------------------------------------------------
     # Home page plan: the AI writes words and photo searches, never CSS.

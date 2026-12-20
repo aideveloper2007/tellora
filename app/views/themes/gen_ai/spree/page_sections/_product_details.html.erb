@@ -1,0 +1,267 @@
+<%# Product page: Spree 5.1.0's product page, or the hand-made theme's (pro) for stores in such a
+    theme: gallery left; right the name, price with saving, stock, options, quantity, Add to cart
+    (or Enquiry), wishlist, trust tiles and key specs; below Specifications and Description. %>
+<% if tl_pro? %>
+<turbo-frame id="main-product-<%= product.id %>" target="_top">
+  <% current_variant = @selected_variant || @variant_from_options || product.first_or_default_variant(current_currency) %>
+  <% price_target = @selected_variant || @variant_from_options || current_variant || product %>
+  <% price = price_target.price_in(current_currency) %>
+  <% saving = tl_variant_saving(price_target) %>
+  <% stock = tl_stock_note(product) %>
+  <% specs = tl_spec_rows(product) %>
+  <% enquiry = tl_enquiry?(product) %>
+  <% category = tl_product_category(product) %>
+  <% sku = (price_target.respond_to?(:sku) ? price_target.sku : nil).presence || product.try(:sku).presence %>
+  <% description = product.storefront_description %>
+  <div class="main-product-container <%= tl_pro_classes %> pro-pdp" style="<%= section_styles(section) %>">
+    <div
+      class="page-container"
+      data-controller="product-form"
+      data-product-form-required-options-value='<%= product.option_type_ids.map(&:to_s).to_json %>'
+      data-product-form-selected-variant-disabled-value='<%= !@selected_variant&.in_stock? %>'
+      data-product-form-variant-from-options-disabled-value='<%= !@variant_from_options&.in_stock? %>'
+      data-product-form-frame-name-value="main-product-<%= product.id %>"
+      data-product-form-url-value="<%= spree.product_url(product) %>">
+      <template data-product-form-target="spinnerTemplate">
+        <%= render "spree/shared/icons/spinner" %>
+      </template>
+      <div class="pro-crumbs"><%= render 'spree/products/breadcrumbs', product: product, taxons: product_breadcrumb_taxons(product) %></div>
+
+      <div class="pro-pdp-top">
+        <div class="pro-pdp-media">
+          <% images = product_media_gallery_images(product, selected_variant: @selected_variant, variant_from_options: @variant_from_options) %>
+          <% if images.any? %>
+            <div class="lg:hidden"><%= render 'spree/products/media_gallery', images: images, product: product %></div>
+            <div class="hidden lg:block" data-product-form-target="desktopMediaGallery">
+              <%= render 'spree/products/media_gallery', images: images, desktop: true, product: product %>
+            </div>
+          <% else %>
+            <%= render 'storefront_sections/photo', image: nil, width: 800, height: 800, alt: '', label: product.name, klass: 'pro-card-photo pro-pdp-nophoto' %>
+          <% end %>
+        </div>
+
+        <div class="pro-pdp-info" data-controller="sticky-button" data-product-form-target="productDetails">
+          <p class="pro-pdp-meta">
+            <% if product.brand %>
+              <%= link_to product.brand_name, spree.nested_taxons_path(product.brand) %>
+            <% elsif category.present? %>
+              <%= category %>
+            <% end %>
+          </p>
+          <h1 class="pro-pdp-title"><%= product.name %></h1>
+          <p class="pro-pdp-sub">
+            <% if sku.present? %><span><%= Spree.t(:sku, default: 'SKU') %> <%= sku %></span><% end %>
+            <% if stock %>
+              <span class="pro-stock<%= ' pro-stock--low' if stock[:low] %>"><%= stock[:text] %></span>
+            <% elsif !product.available? %>
+              <span class="pro-stock pro-stock--out"><%= Spree.t(:sold_out, default: 'Sold out') %></span>
+            <% end %>
+          </p>
+
+          <% unless enquiry %>
+            <div class="pro-pricebox">
+              <% if price&.amount.nil? %>
+                <p class="pro-pdp-price"><%= Spree.t(:not_available, default: 'Not available') %></p>
+              <% else %>
+                <p class="pro-pdp-price-row">
+                  <span class="pro-pdp-price"><%= price.display_amount %></span>
+                  <% if saving %>
+                    <s class="pro-was"><span class="tl-sr"><%= Spree.t(:regular_price, default: 'Regular price') %></span><%= price.display_compare_at_amount %></s>
+                    <span class="pro-save-badge"><%= Spree.t(:you_save, default: 'Save') %> <%= saving %></span>
+                  <% end %>
+                </p>
+                <p class="pro-pdp-tax"><%= Spree.t(:inclusive_of_all_taxes, default: 'Inclusive of all taxes') %></p>
+              <% end %>
+            </div>
+          <% end %>
+
+          <%= render 'spree/products/tags', product: product %>
+
+          <% if enquiry %>
+            <div class="pro-pdp-buy">
+              <%= link_to product.enquiry_url, class: 'pro-btn pro-btn-accent pro-btn-block pro-pdp-cart',
+                          target: (product.try(:custom_enquiry_url).present? ? '_blank' : '_self') do %>
+                <%= tl_icon('mail') %> <span><%= Spree.t(:enquiry, default: 'Enquiry') %></span>
+              <% end %>
+            </div>
+          <% else %>
+            <% show_waitlist_modal = spree.respond_to?(:waitlists_path) && current_variant.present? %>
+            <div
+              <% if show_waitlist_modal %>
+              data-controller="modal"
+              <% end %>
+              data-modal-allow-background-close="true"
+              class="w-full waitlist-modal"
+              data-modal-backdrop-color-value="rgba(0,0,0,0.32)">
+              <%= form_with(url: spree.line_items_path, method: :post, data: { controller: "turbo-stream-form", product_form_target: "form" }) do |f| %>
+                <div class="pro-pdp-options">
+                  <%= render 'spree/products/variant_picker', product: product, selected_variant: @selected_variant %>
+                </div>
+                <div class="pro-pdp-buy">
+                  <%= render 'spree/products/quantity_selector', product: product, selected_variant: @selected_variant %>
+                  <div class="pro-pdp-cart">
+                    <%= render 'spree/products/add_to_cart_button', product: product, selected_variant: @selected_variant, sticky_button_classes: "w-full" %>
+                  </div>
+                  <%= render 'spree/products/add_to_wishlist', variant: current_variant, css_classes: 'pro-pdp-wish', icon_size: 22 %>
+                </div>
+              <% end %>
+              <%= render 'spree/products/add_to_waitlist', variant: current_variant if show_waitlist_modal %>
+            </div>
+          <% end %>
+
+          <ul class="pro-trust">
+            <li><%= tl_icon('check') %><span><%= Spree.t(:secure_payment, default: 'Secure payment') %></span></li>
+            <% if current_store.customer_returns_policy.present? %>
+              <li><%= tl_icon('arrow') %><span><%= Spree.t(:easy_returns, default: 'Easy returns') %></span></li>
+            <% end %>
+            <li><%= tl_icon('grid') %><span><%= Spree.t(:invoice_with_every_order, default: 'Invoice with every order') %></span></li>
+          </ul>
+
+          <% if specs.any? %>
+            <ul class="pro-keypoints">
+              <% specs.first(3).each do |name, value| %>
+                <li><b><%= name %>:</b> <%= value %></li>
+              <% end %>
+            </ul>
+          <% end %>
+        </div>
+      </div>
+
+      <% if specs.any? || description.present? %>
+        <div class="pro-tabs">
+          <% first = specs.any? ? 'specs' : 'desc' %>
+          <% if specs.any? %>
+            <input type="radio" name="pro-tab-<%= product.id %>" id="pro-tab-specs-<%= product.id %>" class="pro-tab-input pro-tab-input--specs" <%= 'checked' if first == 'specs' %>>
+            <label for="pro-tab-specs-<%= product.id %>" class="pro-tab-label"><%= Spree.t(:specifications, default: 'Specifications') %></label>
+          <% end %>
+          <% if description.present? %>
+            <input type="radio" name="pro-tab-<%= product.id %>" id="pro-tab-desc-<%= product.id %>" class="pro-tab-input pro-tab-input--desc" <%= 'checked' if first == 'desc' %>>
+            <label for="pro-tab-desc-<%= product.id %>" class="pro-tab-label"><%= Spree.t(:description, default: 'Description') %></label>
+          <% end %>
+          <% if specs.any? %>
+            <div class="pro-tab-panel pro-tab-panel--specs">
+              <table class="pro-spec-table">
+                <tbody>
+                  <% specs.each do |name, value| %>
+                    <tr><th scope="row"><%= name %></th><td><%= value %></td></tr>
+                  <% end %>
+                </tbody>
+              </table>
+            </div>
+          <% end %>
+          <% if description.present? %>
+            <div class="pro-tab-panel pro-tab-panel--desc">
+              <div class="prose product-description pro-desc"><%= raw(description) %></div>
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  </div>
+
+  <%= render 'spree/products/json_ld', product: product, selected_variant: @selected_variant %>
+</turbo-frame>
+<% else %>
+<turbo-frame id="main-product-<%= product.id %>" target="_top">
+  <% current_variant = @selected_variant || @variant_from_options || product.first_or_default_variant(current_currency) %>
+  <div class="main-product-container" style="<%= section_styles(section) %>">
+    <div
+      class="page-container lg:mb-16"
+      <%= 'data-controller=product-form' %>
+      data-product-form-required-options-value='<%= product.option_type_ids.map(&:to_s).to_json %>'
+      data-product-form-selected-variant-disabled-value='<%= !@selected_variant&.in_stock? %>'
+      data-product-form-variant-from-options-disabled-value='<%= !@variant_from_options&.in_stock? %>'
+      data-product-form-frame-name-value="main-product-<%= product.id %>"
+      data-product-form-url-value="<%= spree.product_url(product) %>">
+      <template data-product-form-target="spinnerTemplate">
+        <%= render "spree/shared/icons/spinner" %>
+      </template>
+      <%= render 'spree/products/breadcrumbs', product: product, taxons: product_breadcrumb_taxons(product) %>
+      <div id="product-details-page" class="grid grid-cols-1 lg:grid-cols-12 gap-x-14">
+        <div class="lg:hidden">
+          <% if product.brand %>
+            <%= link_to spree.nested_taxons_path(product.brand), title: product.brand_name do %>
+              <h3 class="text-sm lg:mt-0 inline-block mb-1">
+                <%= product.brand_name %>
+              </h3>
+            <% end %>
+          <% end %>
+          <h1 class="text-2xl uppercase tracking-tight mb-4 font-medium">
+            <%= product.name %>
+          </h1>
+          <%= link_to spree.product_path(product), class: "text-2xl uppercase tracking-tight font-medium hidden" do %>
+            <%= product.name %>
+          <% end %>
+          <%=
+            render 'spree/products/price',
+              product: product,
+              use_variant: true,
+              selected_variant: @selected_variant,
+              price_class: "my-4 lg:text-lg lg:font-medium",
+              price_container_class: "w-full"
+          %>
+        </div>
+
+        <div class="lg:col-span-7 relative">
+          <% images = product_media_gallery_images(product, selected_variant: @selected_variant, variant_from_options: @variant_from_options) %>
+
+          <div class="lg:hidden mb-6">
+            <%= render 'spree/products/media_gallery', images: images, product: product %>
+          </div>
+          <div class="hidden lg:block" data-product-form-target="desktopMediaGallery">
+            <%= render 'spree/products/media_gallery', images: images, desktop: true, product: product %>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 lg:col-start-8">
+          <div data-controller='sticky-button' data-product-form-target="productDetails">
+            <div class="hidden lg:block">
+              <% if product.brand %>
+                <%= link_to spree.nested_taxons_path(product.brand), title: product.brand_name do %>
+                  <h3 class="text-sm mt-3 lg:mt-0 inline-block uppercase">
+                    <%= product.brand_name %>
+                  </h3>
+                <% end %>
+              <% end %>
+              <h1 class="text-2xl uppercase tracking-tight mb-4 mt-2 font-medium">
+                <%= product.name %>
+              </h1>
+
+              <%=
+                render 'spree/products/price',
+                  product: product,
+                  use_variant: true,
+                  selected_variant: @selected_variant,
+                  price_class: "my-4 lg:text-lg lg:font-medium"
+              %>
+            </div>
+            <%= render 'spree/products/tags', product: product %>
+            <% show_waitlist_modal = spree.respond_to?(:waitlists_path) && current_variant.present? %>
+            <div
+              <% if show_waitlist_modal %>
+              data-controller="modal"
+              <% end %>
+              data-modal-allow-background-close="true"
+              class="h-full w-full waitlist-modal"
+              data-modal-backdrop-color-value="rgba(0,0,0,0.32)">
+              <%= form_with(url: spree.line_items_path, method: :post, data: { controller: "turbo-stream-form", product_form_target: "form" }) do |f| %>
+                <%= render 'spree/products/variant_picker', product: product, selected_variant: @selected_variant %>
+                <%= render 'spree/products/quantity_selector', product: product, selected_variant: @selected_variant  %>
+                <div class="flex w-full my-5">
+                  <%= render 'spree/products/add_to_cart_button', product: product, selected_variant: @selected_variant, sticky_button_classes: "w-full" %>
+                  <%= render 'spree/products/add_to_wishlist', variant: current_variant, css_classes: 'btn-secondary ml-5 h-12 !py-0 !px-3 border-default', icon_size: 24 %>
+                </div>
+              <% end %>
+              <%= render 'spree/products/add_to_waitlist', variant: current_variant if show_waitlist_modal %>
+            </div>
+
+            <%= render 'spree/products/details', product: product %>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <%= render 'spree/products/json_ld', product: product, selected_variant: @selected_variant %>
+</turbo-frame>
+<% end %>

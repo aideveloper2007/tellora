@@ -138,4 +138,65 @@ module TelloraSectionsHelper
     taxon = product.taxons.detect { |t| t.parent_id.present? } || product.taxons.first
     taxon&.name.to_s
   end
+
+  # ---- hand-made themes on the other pages (category, product, footer) -------------
+
+  # The hand-made theme of this store ("tools"), or nil for every other store
+  def tl_pro_theme
+    return @tl_pro_theme if defined?(@tl_pro_theme)
+
+    design = @design_override || DesignEngine::Spec.for(current_theme)
+    key = design.respond_to?(:[]) ? (design['personality'] || design[:personality]).to_s : ''
+    @tl_pro_theme = DesignEngine::Themes.known?(key) ? key : nil
+  rescue StandardError
+    @tl_pro_theme = nil
+  end
+
+  def tl_pro?
+    tl_pro_theme.present?
+  end
+
+  # The classes that switch on the theme's styles (pro.css and the theme's own file)
+  def tl_pro_classes
+    "tl-pro tl-theme-#{tl_pro_theme}"
+  end
+
+  # Specifications of a product as [name, value] rows (Spree product properties)
+  def tl_spec_rows(product)
+    return [] unless product.respond_to?(:product_properties)
+
+    product.product_properties.includes(:property).sort_by { |pp| pp.try(:position).to_i }.filter_map do |pp|
+      name = pp.property&.presentation.presence || pp.property&.name
+      value = pp.value.to_s.squish
+      next if name.blank? || value.blank? || name.to_s.casecmp('short_description').zero?
+
+      [name.to_s, value]
+    end
+  rescue StandardError
+    []
+  end
+
+  # "Save ₹1,000" for a variant or product on sale, else nil
+  def tl_variant_saving(target)
+    price = target.price_in(current_currency)
+    return nil unless price&.amount.present? && price.compare_at_amount.present? && price.compare_at_amount > price.amount
+
+    Spree::Money.new(price.compare_at_amount - price.amount, currency: current_currency).to_s
+  rescue StandardError
+    nil
+  end
+
+  # Products of a category in this store (the count on category chips)
+  def tl_taxon_product_count(taxon)
+    current_store.products.active(current_currency).in_taxon(taxon).reorder(nil).distinct.count(:id)
+  rescue StandardError
+    nil
+  end
+
+  # Enquiry mode (a product with "Enquiry" instead of "Add to cart"), when the app has it
+  def tl_enquiry?(product)
+    product.respond_to?(:enquiry_mode?) && product.enquiry_mode?
+  rescue StandardError
+    false
+  end
 end
