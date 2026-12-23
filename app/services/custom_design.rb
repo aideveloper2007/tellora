@@ -214,7 +214,9 @@ class CustomDesign
 
     # [[selector, { 'property' => 'value' }], ...] in file order (rules inside @media too)
     def css_rules(sheets)
-      sheets.join("\n").gsub(%r{/\*.*?\*/}m, '').scan(/([^{}]+)\{([^{}]*)\}/).flat_map do |selectors, body|
+      css = sheets.join("\n").gsub(%r{/\*.*?\*/}m, '').gsub(/@(?:import|charset|namespace)[^;{}]*;/i, '')
+      css.scan(/([^{}]+)\{([^{}]*)\}/).flat_map do |selectors, body|
+        selectors = selectors.split(';').last.to_s
         declarations = body.split(';').filter_map do |pair|
           name, value = pair.split(':', 2)
           [name.strip.downcase, value.strip.sub(/\s*!important\z/i, '')] if name && value && !name.strip.empty?
@@ -454,7 +456,9 @@ class CustomDesign
       # nothing of the design's own to show: the store keeps its look
       return {} if style.empty? && parts[:header].blank? && parts[:footer].blank?
 
-      css = [theme_variables(style), scope_css(parts[:css].to_s)].join("\n")
+      imports, scoped = scope_css(parts[:css].to_s)
+      # @import must come first in a stylesheet, or browsers ignore it
+      css = [*imports, theme_variables(style), scoped].join("\n")
       File.write(dir.join(CHROME_CSS), css)
       head = (Array(parts[:links]) + [%(<link rel="stylesheet" href="#{FILES_PATH}/#{version}/#{CHROME_CSS}">)]).join("\n")
       File.write(dir.join(HEAD_FILE), head)
@@ -527,10 +531,11 @@ class CustomDesign
     # Every rule of the design's CSS under .cd-chrome (body / html / :root become .cd-chrome
     # itself), so it styles only the design's header and footer on the other pages.
     # @font-face and @keyframes stay as they are; @media and @supports are scoped inside.
+    # Returns [the @import lines, the scoped rules]
     def scope_css(css)
       imports = []
       out = scope_block(css.to_s.gsub(%r{/\*.*?\*/}m, ''), imports)
-      (imports + [out]).join("\n")
+      [imports.uniq, out]
     end
 
     def scope_block(css, imports)
