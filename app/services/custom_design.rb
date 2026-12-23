@@ -105,10 +105,19 @@ class CustomDesign
       dir = ROOT.join(Apartment::Tenant.current, design['version'])
       read = ->(name) { (path = dir.join(name)).file? ? File.read(path, encoding: 'UTF-8') : nil }
       {
-        head: parts['css'] ? read.call(HEAD_FILE) : nil,
+        head: parts['css'] ? inline_head(read.call(HEAD_FILE), read.call(CHROME_CSS)) : nil,
         header: parts['header'] ? read.call(HEADER_FILE) : nil,
         footer: parts['footer'] ? read.call(FOOTER_FILE) : nil
       }
+    end
+
+    # The <head> part with the design stylesheet written into the page (a <style> block) instead
+    # of linked, so it never depends on the file being served
+    def inline_head(head, css)
+      links = head.to_s.lines.reject { |line| line.include?(CHROME_CSS) }.join
+      return links.presence if css.blank?
+
+      "#{links}\n<style data-cd-chrome>#{css.gsub(%r{</(style)}i, '<\\/\\1')}</style>"
     end
 
     # products: [{ name:, price:, compare_price:, image:, url: }]
@@ -214,7 +223,7 @@ class CustomDesign
 
     # [[selector, { 'property' => 'value' }], ...] in file order (rules inside @media too)
     def css_rules(sheets)
-      css = sheets.join("\n").gsub(%r{/\*.*?\*/}m, '').gsub(/@(?:import|charset|namespace)[^;{}]*;/i, '')
+      css = sheets.join("\n").gsub(%r{/\*.*?\*/}m, '').gsub(/@(?:import|charset|namespace)\b#{CSS_STATEMENT}/io, '')
       css.scan(/([^{}]+)\{([^{}]*)\}/).flat_map do |selectors, body|
         selectors = selectors.split(';').last.to_s
         declarations = body.split(';').filter_map do |pair|
@@ -334,6 +343,11 @@ class CustomDesign
     end
 
     # ---- the design on the store's other pages (header, footer, look) -------------
+
+    # the rest of an @import / @charset statement up to its ";" (quoted text and url(...) kept whole)
+    CSS_STATEMENT = %q{(?:'[^']*'|"[^"]*"|url\((?:'[^']*'|"[^"]*"|[^)]*)\)|[^;{}'"])*;?}
+
+    STATEMENT_AT = /\G\s*(@(?:import|charset|namespace)\b#{CSS_STATEMENT})/i
 
     FONT_HOSTS = %w[fonts.googleapis.com fonts.gstatic.com fonts.bunny.net use.typekit.net p.typekit.net
                     use.fontawesome.com].freeze
@@ -542,6 +556,12 @@ class CustomDesign
       out = +''
       i = 0
       while i < css.length
+        # a whole @import / @charset statement (its address can hold ";")
+        if (statement = css.match(STATEMENT_AT, i)) && statement.begin(0) == i
+          imports << statement[1].strip if statement[1].downcase.start_with?('@import')
+          i = statement.end(0)
+          next
+        end
         j = css.index(/[{;}]/, i)
         break unless j
 

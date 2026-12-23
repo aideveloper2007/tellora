@@ -3,4 +3,7 @@
     and its stylesheet (its header and footer styles under .cd-chrome, and its colours, fonts and
     corners as Spree's theme variables). Nothing for other stores. %>
 <% cd_chrome = (CustomDesign.chrome(current_theme) rescue nil) %>
-<%= raw(cd_chrome[:head]) if cd_chrome && cd_chrome[:head].present? %>
+<% if cd_chrome && cd_chrome[:head].present? %>
+  <% @cd_head_done = true %>
+  <%= raw(cd_chrome[:head]) %>
+<% end %>

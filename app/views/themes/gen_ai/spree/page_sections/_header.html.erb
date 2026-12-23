@@ -10,6 +10,8 @@
 <% cd_chrome = (CustomDesign.chrome(current_theme) rescue nil) %>
 <% if cd_chrome && cd_chrome[:header].present? %>
   <% cd_count = current_order&.item_count.to_i %>
+  <%# the design's fonts and styles, in case the page's <head> did not get them %>
+  <%= raw(cd_chrome[:head]) if cd_chrome[:head].present? && !@cd_head_done %>
   <div class="cd-chrome cd-header" id="cd-header">
     <%= raw cd_chrome[:header].gsub('{{cart_count}}', cd_count.positive? ? cd_count.to_s : '') %>
   </div>
