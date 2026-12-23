@@ -11,6 +11,12 @@ require 'nokogiri'
 #   CustomDesign.for(theme)                             # the installed design, or nil
 #   CustomDesign.render(design, products)               # home page HTML with real products
 #   CustomDesign.remove!(theme)                         # back to Tellora designs
+#   CustomDesign.read_style(dir, 'index.html')          # { page:, deep:, accent:, fonts: } of a design
+#
+# After an upload, the design's own colours and fonts (page colour, button colour, header /
+# footer colour, heading and text fonts) are put on the store's other pages (category,
+# product, cart, checkout, sign-in, account) with DesignEngine::StoreDesign.restyle!, the same
+# change the builder chat makes, so "undo the colours" in the chat takes it back.
 #
 # The GenAI Theme API unpacks and checks the upload and marks the shop parts (product grid,
 # cart / account / search / logo links). Here the files are stored, the page's file links are
@@ -52,7 +58,8 @@ class CustomDesign
       raise Invalid, 'The home page was not found in the upload' unless files.include?(index)
 
       page_map = package['map'].is_a?(Hash) ? package['map'] : {}
-      finish_install(store, theme, version, index, page_map, keep_links: false)
+      details = finish_install(store, theme, version, index, page_map, keep_links: false)
+      details.merge(style: apply_style(store, theme, dir, index))
     end
 
     # A design copied from the owner's live store ("Move my store"). Its links (/products/...,
@@ -93,6 +100,33 @@ class CustomDesign
       end
     end
 
+    # The design's colours and fonts, read from its CSS (linked files of the design and
+    # <style> blocks). Only what was found: {} when nothing was.
+    #   page    page colour (body / html background)
+    #   accent  button colour (most used on buttons)
+    #   deep    footer colour, or else header colour
+    #   fonts   the DesignEngine::Typography pairing closest to the heading and text fonts
+    def read_style(dir, index)
+      root = Pathname(dir.to_s)
+      file = root.join(index.to_s)
+      return {} unless file.file?
+
+      rules = css_rules(stylesheets(root, file))
+      vars = css_variables(rules)
+      found = {
+        page: rule_colour(rules, vars, ->(sel) { %w[body html :root].include?(sel) }),
+        accent: accent_colour(rules, vars),
+        deep: rule_colour(rules, vars, ->(sel) { sel.match?(/\A(footer|\.footer|\.site-footer|#footer)\z/i) }) ||
+              rule_colour(rules, vars, ->(sel) { sel.match?(/\A(header|\.header|\.site-header|#header|\.navbar)\z/i) }),
+        fonts: font_pairing(rules, vars)
+      }
+      found[:accent] = nil if found[:accent] && found[:accent] == found[:page]
+      found.compact
+    rescue StandardError => e
+      Rails.logger.warn("[CustomDesign] style not read: #{e.class} - #{e.message}")
+      {}
+    end
+
     def remove!(theme)
       return unless theme && (theme.preferences || {}).to_h.key?('custom')
 
@@ -119,6 +153,161 @@ class CustomDesign
     end
 
     private
+
+    # ---- the design's colours and fonts on the store's other pages ------------------
+
+    STYLE_FILE_LIMIT = 2 * 1024 * 1024
+    GENERIC_FONTS = %w[serif sans-serif monospace cursive fantasy system-ui ui-sans-serif ui-serif
+                       -apple-system blinkmacsystemfont inherit initial unset].freeze
+    BUTTON_SELECTOR = /btn|button|cta|add-?to-?cart|add-cart|shop-now|buy/i
+
+    # Never stops an upload: {} when nothing could be applied
+    def apply_style(store, theme, dir, index)
+      style = read_style(dir, index)
+      return {} if style.empty?
+
+      DesignEngine::StoreDesign.restyle!(store: store, theme: theme, page: style[:page], deep: style[:deep],
+                                         accent: style[:accent], fonts: style[:fonts])
+    rescue StandardError => e
+      Rails.logger.warn("[CustomDesign] colours and fonts not applied: #{e.class} - #{e.message}")
+      {}
+    end
+
+    # <style> blocks of the page and its own linked stylesheets (other sites are skipped)
+    def stylesheets(root, file)
+      doc = Nokogiri::HTML5(File.read(file, encoding: 'UTF-8').scrub(''))
+      base = file.dirname
+      linked = doc.css('link[href]').select { |link| link['rel'].to_s.downcase.split.include?('stylesheet') }
+      sheets = linked.filter_map do |link|
+        href = link['href'].to_s.strip.split(/[?#]/, 2).first.to_s
+        next if href.empty? || href.match?(%r{\A([a-z][a-z0-9+.\-]*:|//)}i)
+
+        path = Pathname(File.expand_path(href.delete_prefix('/'), href.start_with?('/') ? root.to_s : base.to_s))
+        next unless path.to_s.start_with?("#{root}/") && path.file? && path.size <= STYLE_FILE_LIMIT
+
+        File.read(path, encoding: 'UTF-8').scrub('')
+      end
+      doc.css('style').map(&:content) + sheets
+    end
+
+    # [[selector, { 'property' => 'value' }], ...] in file order (rules inside @media too)
+    def css_rules(sheets)
+      sheets.join("\n").gsub(%r{/\*.*?\*/}m, '').scan(/([^{}]+)\{([^{}]*)\}/).flat_map do |selectors, body|
+        declarations = body.split(';').filter_map do |pair|
+          name, value = pair.split(':', 2)
+          [name.strip.downcase, value.strip.sub(/\s*!important\z/i, '')] if name && value && !name.strip.empty?
+        end.to_h
+        selectors.split(',').map { |sel| [sel.strip.gsub(/\s+/, ' '), declarations] }
+      end
+    end
+
+    # --name values from :root / html / body (the first one wins)
+    def css_variables(rules)
+      rules.each_with_object({}) do |(sel, declarations), vars|
+        next unless [':root', 'html', 'body'].include?(sel)
+
+        declarations.each { |name, value| vars[name] ||= value if name.start_with?('--') }
+      end
+    end
+
+    def resolve(value, vars)
+      text = value.to_s
+      5.times do
+        break unless text.include?('var(')
+
+        text = text.gsub(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/) { vars[Regexp.last_match(1)] || Regexp.last_match(2).to_s }
+      end
+      text
+    end
+
+    # The first solid colour in a CSS value, as #rrggbb (nil for gradients' see-through parts)
+    def solid_colour(value)
+      text = value.to_s.downcase
+      if (hex = text[/#(\h{8}|\h{6}|\h{3,4})\b/, 1])
+        hex = hex.chars.map { |c| c * 2 }.join if hex.length <= 4
+        return nil if hex.length == 8 && hex[6, 2].to_i(16) < 230
+
+        return "##{hex[0, 6]}"
+      end
+      if (rgb = text.match(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,\/]+([\d.]+%?))?\s*\)/))
+        alpha = rgb[4].to_s
+        alpha = alpha.end_with?('%') ? alpha.to_f / 100 : (alpha.empty? ? 1.0 : alpha.to_f)
+        return nil if alpha < 0.9
+
+        return format('#%02x%02x%02x', *rgb.captures.first(3).map { |n| n.to_i.clamp(0, 255) })
+      end
+      return '#ffffff' if text.match?(/(?<![\w-])white(?![\w-])/)
+
+      text.match?(/(?<![\w-])black(?![\w-])/) ? '#000000' : nil
+    end
+
+    def background_colour(declarations, vars)
+      %w[background-color background].each do |name|
+        colour = solid_colour(resolve(declarations[name], vars)) if declarations[name]
+        return colour if colour
+      end
+      nil
+    end
+
+    def rule_colour(rules, vars, wanted)
+      rules.each do |sel, declarations|
+        next unless wanted.call(sel)
+
+        colour = background_colour(declarations, vars)
+        return colour if colour
+      end
+      nil
+    end
+
+    # The colour used most on buttons (not hover states); a stronger colour wins a tie
+    def accent_colour(rules, vars)
+      counts = Hash.new(0)
+      rules.each do |sel, declarations|
+        next unless sel.match?(BUTTON_SELECTOR) && !sel.include?(':') # no hover / ::after states
+
+        colour = background_colour(declarations, vars)
+        counts[colour] += 1 if colour && !%w[#ffffff #000000].include?(colour)
+      end
+      counts.max_by { |colour, count| [count, saturation(colour)] }&.first
+    end
+
+    def saturation(hex)
+      r, g, b = hex.delete('#').scan(/../).map { |c| c.to_i(16) }
+      [r, g, b].max - [r, g, b].min
+    end
+
+    def first_font(value, vars)
+      resolve(value, vars).split(',').map { |name| name.strip.delete(%q("')) }
+                          .find { |name| !name.empty? && !GENERIC_FONTS.include?(name.downcase) }
+    end
+
+    # wanted: a selector, or a pattern for it ('body', /(\A|[\s>])h1\z/ matches '.hero h1')
+    def font_of(rules, vars, wanted)
+      rules.each do |sel, declarations|
+        next unless wanted.is_a?(Regexp) ? sel.match?(wanted) : wanted.include?(sel)
+
+        value = declarations['font-family'] || declarations['font'].to_s[/(?:\d\S*\s+)+(.+)\z/, 1]
+        font = first_font(value, vars) if value
+        return font if font
+      end
+      nil
+    end
+
+    # The tested pairing with the same heading and text fonts, or else the same heading
+    # font, or else the same text font; nil when none uses them
+    def font_pairing(rules, vars)
+      body = font_of(rules, vars, %w[body html :root])
+      heading = font_of(rules, vars, /(\A|[\s>])h1\z/) || font_of(rules, vars, /(\A|[\s>])h2\z/) || body
+      return nil unless body || heading
+
+      pairs = DesignEngine::Typography::PAIRINGS
+      same = ->(a, b) { a.to_s.casecmp?(b.to_s) }
+      key = pairs.find { |_, p| same.(p[:display], heading) && same.(p[:body], body) }&.first ||
+            pairs.find { |_, p| same.(p[:display], heading) && same.(p[:body], heading) }&.first ||
+            pairs.find { |_, p| same.(p[:display], heading) }&.first ||
+            pairs.find { |_, p| same.(p[:body], body) }&.first
+      key&.to_s
+    end
 
     def new_version
       "#{Time.current.strftime('%Y%m%d%H%M%S')}-#{SecureRandom.hex(4)}"
