@@ -11,12 +11,16 @@ require 'nokogiri'
 #   CustomDesign.for(theme)                             # the installed design, or nil
 #   CustomDesign.render(design, products)               # home page HTML with real products
 #   CustomDesign.remove!(theme)                         # back to Tellora designs
-#   CustomDesign.read_style(dir, 'index.html')          # { page:, deep:, accent:, fonts: } of a design
+#   CustomDesign.chrome(theme)                          # { head:, header:, footer: } for the other pages, or nil
+#   CustomDesign.read_style(dir, 'index.html')          # colours and fonts of a design
 #
-# After an upload, the design's own colours and fonts (page colour, button colour, header /
-# footer colour, heading and text fonts) are put on the store's other pages (category,
-# product, cart, checkout, sign-in, account) with DesignEngine::StoreDesign.restyle!, the same
-# change the builder chat makes, so "undo the colours" in the chat takes it back.
+# Every page of the store looks like the uploaded design, not only the home page: at upload the
+# design's header (with any bar above it) and footer are kept, with its fonts and its CSS put
+# under .cd-chrome (so it styles only that header and footer), and its colours, fonts and corner
+# shapes become Spree's own theme variables. The store's other pages (category, product, search,
+# cart, sign-in, account, checkout) then show that header and footer and Spree's parts in the
+# design's look (themes/gen_ai/spree/shared/_custom_head, page_sections/_header, _footer,
+# _announcement_bar, _newsletter). Same for every owner and every design.
 #
 # The GenAI Theme API unpacks and checks the upload and marks the shop parts (product grid,
 # cart / account / search / logo links). Here the files are stored, the page's file links are
@@ -28,6 +32,11 @@ class CustomDesign
   ROOT = Rails.root.join('storage', 'designs')
   FILES_PATH = '/tellora/design-files'
   HOME_FILE = '__tellora_home.html'
+  HEADER_FILE = '__tellora_header.html'  # the design's header, for the store's other pages
+  FOOTER_FILE = '__tellora_footer.html'  # the design's footer, for the store's other pages
+  HEAD_FILE = '__tellora_head.html'      # font links + the stylesheet below, for every page's <head>
+  CHROME_CSS = '__tellora_chrome.css'    # the design's CSS under .cd-chrome + its colours as Spree variables
+  CHROME_SCOPE = '.cd-chrome'
   VERSION_FORMAT = /\A\d{14}-\h{8}\z/
   MAX_UPLOAD = 60 * 1024 * 1024
   REQUEST_TIMEOUT = 5 * 60 # seconds
@@ -58,8 +67,7 @@ class CustomDesign
       raise Invalid, 'The home page was not found in the upload' unless files.include?(index)
 
       page_map = package['map'].is_a?(Hash) ? package['map'] : {}
-      details = finish_install(store, theme, version, index, page_map, keep_links: false)
-      details.merge(style: apply_style(store, theme, dir, index))
+      finish_install(store, theme, version, index, page_map, keep_links: false)
     end
 
     # A design copied from the owner's live store ("Move my store"). Its links (/products/...,
@@ -84,6 +92,25 @@ class CustomDesign
       design
     end
 
+    # What the store's other pages show of the uploaded design, or nil (no uploaded design, or a
+    # design copied from a live store):
+    #   head    font links and the design stylesheet (every page, checkout included)
+    #   header  the design's header HTML (nil when the design has none)
+    #   footer  the design's footer HTML (nil when the design has none)
+    def chrome(theme)
+      design = self.for(theme)
+      parts = design && design['chrome']
+      return nil unless parts.is_a?(Hash) && parts.values.any?
+
+      dir = ROOT.join(Apartment::Tenant.current, design['version'])
+      read = ->(name) { (path = dir.join(name)).file? ? File.read(path, encoding: 'UTF-8') : nil }
+      {
+        head: parts['css'] ? read.call(HEAD_FILE) : nil,
+        header: parts['header'] ? read.call(HEADER_FILE) : nil,
+        footer: parts['footer'] ? read.call(FOOTER_FILE) : nil
+      }
+    end
+
     # products: [{ name:, price:, compare_price:, image:, url: }]
     def render(design, products)
       html = File.read(ROOT.join(Apartment::Tenant.current, design['version'], HOME_FILE), encoding: 'UTF-8')
@@ -106,6 +133,7 @@ class CustomDesign
     #   accent  button colour (most used on buttons)
     #   deep    footer colour, or else header colour
     #   fonts   the DesignEngine::Typography pairing closest to the heading and text fonts
+    #   ink     text colour; body_font / heading_font  font names; button_radius / card_radius  CSS lengths
     def read_style(dir, index)
       root = Pathname(dir.to_s)
       file = root.join(index.to_s)
@@ -113,8 +141,14 @@ class CustomDesign
 
       rules = css_rules(stylesheets(root, file))
       vars = css_variables(rules)
+      body_font = font_of(rules, vars, %w[body html :root])
       found = {
         page: rule_colour(rules, vars, ->(sel) { %w[body html :root].include?(sel) }),
+        ink: rule_text_colour(rules, vars, %w[body html :root]),
+        body_font: body_font,
+        heading_font: font_of(rules, vars, /(\A|[\s>])h1\z/) || font_of(rules, vars, /(\A|[\s>])h2\z/) || body_font,
+        button_radius: button_radius(rules, vars),
+        card_radius: card_radius(rules, vars),
         accent: accent_colour(rules, vars),
         deep: rule_colour(rules, vars, ->(sel) { sel.match?(/\A(footer|\.footer|\.site-footer|#footer)\z/i) }) ||
               rule_colour(rules, vars, ->(sel) { sel.match?(/\A(header|\.header|\.site-header|#header|\.navbar)\z/i) }),
@@ -160,18 +194,6 @@ class CustomDesign
     GENERIC_FONTS = %w[serif sans-serif monospace cursive fantasy system-ui ui-sans-serif ui-serif
                        -apple-system blinkmacsystemfont inherit initial unset].freeze
     BUTTON_SELECTOR = /btn|button|cta|add-?to-?cart|add-cart|shop-now|buy/i
-
-    # Never stops an upload: {} when nothing could be applied
-    def apply_style(store, theme, dir, index)
-      style = read_style(dir, index)
-      return {} if style.empty?
-
-      DesignEngine::StoreDesign.restyle!(store: store, theme: theme, page: style[:page], deep: style[:deep],
-                                         accent: style[:accent], fonts: style[:fonts])
-    rescue StandardError => e
-      Rails.logger.warn("[CustomDesign] colours and fonts not applied: #{e.class} - #{e.message}")
-      {}
-    end
 
     # <style> blocks of the page and its own linked stylesheets (other sites are skipped)
     def stylesheets(root, file)
@@ -309,6 +331,324 @@ class CustomDesign
       key&.to_s
     end
 
+    # ---- the design on the store's other pages (header, footer, look) -------------
+
+    FONT_HOSTS = %w[fonts.googleapis.com fonts.gstatic.com fonts.bunny.net use.typekit.net p.typekit.net
+                    use.fontawesome.com].freeze
+    STRONG_HEADER = /header|navbar|nav-bar|masthead/i
+    WEAK_HEADER = /topbar|top-bar|menu-bar|site-nav|banner/i
+    FOOTER_NAME = /footer|contentinfo/i
+
+    # The page's header (with any bars above it), its footer, its font links and its CSS, taken
+    # after the page's links were pointed at the store. Never raises: {} when anything fails.
+    def chrome_parts(doc, version)
+      body = doc.at_css('body')
+      return {} unless body
+
+      container = body
+      3.times do # a page wrapped in one <div id="app"> keeps its header one level down
+        kids = chrome_children(container)
+        break unless kids.size == 1 && !chrome_header?(kids.first, strong: true) && !chrome_footer?(kids.first)
+
+        container = kids.first
+      end
+      kids = chrome_children(container)
+      first = kids.first(4)
+      head_at = first.index { |n| chrome_header?(n, strong: true) } || first.index { |n| chrome_header?(n, strong: false) }
+      foot_at = kids.rindex { |n| chrome_footer?(n) }
+      foot_at = nil if foot_at && (foot_at < kids.size - 3 || (head_at && foot_at <= head_at))
+
+      {
+        header: head_at ? kids[0..head_at].map { |n| chrome_html(n, cart: true) }.join("\n") : nil,
+        footer: foot_at ? chrome_html(kids[foot_at]) : nil,
+        links: font_links(doc),
+        css: design_css(doc, version)
+      }
+    rescue StandardError => e
+      Rails.logger.warn("[CustomDesign] header and footer not kept: #{e.class} - #{e.message}")
+      {}
+    end
+
+    def chrome_children(node)
+      node.element_children.reject { |n| %w[script style noscript template link meta].include?(n.name) }
+    end
+
+    def chrome_name(node)
+      "#{node['class']} #{node['id']} #{node['role']}"
+    end
+
+    def chrome_header?(node, strong:)
+      return node.name == 'header' || chrome_name(node).match?(STRONG_HEADER) if strong
+
+      node.name == 'nav' || chrome_name(node).match?(WEAK_HEADER)
+    end
+
+    def chrome_footer?(node)
+      node.name == 'footer' || chrome_name(node).match?(FOOTER_NAME)
+    end
+
+    # A copy for the other pages: no scripts, "#section" links open that section on the home
+    # page, and (header only) a number on the cart link becomes the live cart count (Spree's
+    # .cart-counter)
+    def chrome_html(node, cart: false)
+      part = node.dup
+      part.css('script, noscript').each(&:remove)
+      part.css('a[href^="#"]').each { |a| a['href'] = "/#{a['href']}" if a['href'].length > 1 }
+      return part.to_html unless cart
+
+      carts = part.css('a[href="/cart"]').to_a
+      carts << part if part.name == 'a' && part['href'] == '/cart'
+      carts.each do |cart|
+        badge = cart.css('*').find { |n| n.element_children.empty? && n.text.strip.match?(/\A\d{1,3}\z/) }
+        if badge
+          badge['class'] = [badge['class'], 'cart-counter'].compact.join(' ')
+          badge.content = '{{cart_count}}'
+        else # no count in the design: a small one of our own, hidden while the cart is empty
+          cart.add_child('<span class="cart-counter cd-cart-count">{{cart_count}}</span>')
+        end
+      end
+      part.to_html
+    end
+
+    # Stylesheets from font and icon services (other sites' CSS would restyle the whole page)
+    def font_links(doc)
+      doc.css('link[href]').filter_map do |link|
+        rel = link['rel'].to_s.downcase.split
+        href = link['href'].to_s.strip
+        next unless href.match?(%r{\A(https?:)?//}i)
+
+        host = URI.parse(href.start_with?('//') ? "https:#{href}" : href).host.to_s.downcase
+        if rel.include?('preconnect') && FONT_HOSTS.include?(host)
+          %(<link rel="preconnect" href="#{ERB::Util.html_escape(href)}"#{' crossorigin' if link.key?('crossorigin')}>)
+        elsif rel.include?('stylesheet') && (FONT_HOSTS.include?(host) || href.match?(/font|icon/i))
+          %(<link rel="stylesheet" href="#{ERB::Util.html_escape(href)}">)
+        end
+      rescue URI::InvalidURIError
+        nil
+      end.uniq
+    end
+
+    # The page's <style> blocks and its own stylesheets, file links pointed at the store
+    def design_css(doc, version)
+      prefix = "#{FILES_PATH}/#{version}/"
+      linked = doc.css('link[href]').select { |l| l['rel'].to_s.downcase.split.include?('stylesheet') }
+      sheets = linked.filter_map do |link|
+        href = link['href'].to_s.split(/[?#]/, 2).first.to_s
+        next unless href.start_with?(prefix)
+
+        relative = href.delete_prefix(prefix)
+        path = file_path(version, relative)
+        next unless path && File.size(path) <= STYLE_FILE_LIMIT
+
+        base = File.dirname(relative)
+        css_urls(File.read(path, encoding: 'UTF-8').scrub(''), base == '.' ? '' : base, version)
+      end
+      (doc.css('style').map(&:content) + sheets).join("\n")
+    end
+
+    # Saves what the other pages use. Returns which parts there are: { 'header', 'footer', 'css' }
+    def write_chrome(dir, version, index, parts)
+      return {} if parts.blank?
+
+      style = read_style(dir, index)
+      # nothing of the design's own to show: the store keeps its look
+      return {} if style.empty? && parts[:header].blank? && parts[:footer].blank?
+
+      css = [theme_variables(style), scope_css(parts[:css].to_s)].join("\n")
+      File.write(dir.join(CHROME_CSS), css)
+      head = (Array(parts[:links]) + [%(<link rel="stylesheet" href="#{FILES_PATH}/#{version}/#{CHROME_CSS}">)]).join("\n")
+      File.write(dir.join(HEAD_FILE), head)
+      File.write(dir.join(HEADER_FILE), parts[:header]) if parts[:header].present?
+      File.write(dir.join(FOOTER_FILE), parts[:footer]) if parts[:footer].present?
+      { 'header' => parts[:header].present?, 'footer' => parts[:footer].present?, 'css' => true }
+    rescue StandardError => e
+      Rails.logger.warn("[CustomDesign] other pages not styled: #{e.class} - #{e.message}")
+      {}
+    end
+
+    # The design's colours, fonts and corners as Spree's theme variables (doubled :root, so they
+    # win over the theme's own), plus Spree's uppercase titles and buttons in the design's case
+    def theme_variables(style)
+      page = style[:page] || '#ffffff'
+      ink = style[:ink] || '#111111'
+      accent = style[:accent] || ink
+      on_accent = luminance(accent) > 0.5 ? mix(ink, '#000000', 0.4) : '#ffffff'
+      button_radius = style[:button_radius] || '999px'
+      card_radius = style[:card_radius] || '14px'
+      body_font = style[:body_font] && css_font(style[:body_font])
+      heading_font = style[:heading_font] && css_font(style[:heading_font])
+      r, g, b = rgb(accent)
+      <<~CSS
+        :root:root{
+          --background:#{page};--text:#{ink};--primary:#{ink};
+          --accent:#{mix(page, ink, 0.06)};--accent-100:#{mix(page, ink, 0.03)};--neutral:#{mix(page, ink, 0.45)};
+          --border-default-color:#{mix(page, ink, 0.12)};--border-default-radius:#{card_radius};
+          --button:#{accent};--button-rgb:#{r}, #{g}, #{b};--button-text:#{on_accent};--button-border-color:#{accent};
+          --button-hover:#{accent};--button-hover-text:#{on_accent};--button-border-radius:#{button_radius};
+          --secondary-button:#{page};--secondary-button-text:#{ink};--secondary-button-hover:#{ink};--secondary-button-hover-text:#{page};
+          --input:#{mix(page, ink, 0.18)};--input-bg:#{page};--input-text:#{ink};--input-focus-bg:#{page};
+          --input-border-radius:#{button_radius == '999px' ? '14px' : button_radius};
+          --cd-radius:#{card_radius};#{"--font-body:#{body_font};" if body_font}
+        }
+        #{"body{font-family:#{body_font},sans-serif}" if body_font}
+        #{"h1,h2,h3,h4,h5,h6{font-family:#{heading_font},sans-serif;letter-spacing:-0.02em}" if heading_font}
+        .uppercase{text-transform:none!important;letter-spacing:normal!important}
+        .btn-primary,.btn-secondary{text-transform:none;font-weight:700;letter-spacing:0}
+        .btn-primary:hover:not(:disabled,.btn-disabled){color:var(--button-text);background-color:var(--button);filter:brightness(.95)}
+        .btn-primary:hover:not(:disabled) svg path{stroke:var(--button-text)}
+        .product-card-featured-image,.product-card-featured-image img,.media-gallery .aspect-1,.media-gallery img{border-radius:var(--cd-radius);overflow:hidden}
+        #{CHROME_SCOPE}{display:block}
+        #{CHROME_SCOPE} a[href="/cart"]{position:relative}
+        #{CHROME_SCOPE} .cd-cart-count{position:absolute;top:-6px;right:-10px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--button);color:var(--button-text);font-size:10px;font-weight:800;line-height:16px;text-align:center}
+        #{CHROME_SCOPE} .cd-cart-count:empty{display:none}
+      CSS
+    end
+
+    def css_font(name)
+      "'#{name.to_s.delete(%q("'\\;{}<>))}'"
+    end
+
+    def rgb(hex)
+      hex.to_s.delete('#').scan(/../).first(3).map { |c| c.to_i(16) }
+    end
+
+    def mix(a, b, amount)
+      format('#%02x%02x%02x', *rgb(a).zip(rgb(b)).map { |x, y| (x + (y - x) * amount).round.clamp(0, 255) })
+    end
+
+    def luminance(hex)
+      r, g, b = rgb(hex).map do |c|
+        v = c / 255.0
+        v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055)**2.4
+      end
+      0.2126 * r + 0.7152 * g + 0.0722 * b
+    end
+
+    # Every rule of the design's CSS under .cd-chrome (body / html / :root become .cd-chrome
+    # itself), so it styles only the design's header and footer on the other pages.
+    # @font-face and @keyframes stay as they are; @media and @supports are scoped inside.
+    def scope_css(css)
+      imports = []
+      out = scope_block(css.to_s.gsub(%r{/\*.*?\*/}m, ''), imports)
+      (imports + [out]).join("\n")
+    end
+
+    def scope_block(css, imports)
+      out = +''
+      i = 0
+      while i < css.length
+        j = css.index(/[{;}]/, i)
+        break unless j
+
+        head = css[i...j].strip
+        if css[j] == ';' || css[j] == '}'
+          imports << "#{head};" if css[j] == ';' && head.start_with?('@import')
+          i = j + 1
+          next
+        end
+        close = closing_brace(css, j)
+        inner = css[(j + 1)...close]
+        if head.start_with?('@media', '@supports', '@container', '@layer')
+          out << "#{head}{#{scope_block(inner, imports)}}\n"
+        elsif head.start_with?('@')
+          out << "#{head}{#{inner}}\n"
+        else
+          selectors = split_selectors(head).filter_map { |sel| scope_selector(sel) }
+          out << "#{selectors.join(',')}{#{inner}}\n" if selectors.any?
+        end
+        i = close + 1
+      end
+      out
+    end
+
+    def closing_brace(css, open)
+      depth = 0
+      quote = nil
+      (open...css.length).each do |k|
+        ch = css[k]
+        if quote
+          quote = nil if ch == quote && css[k - 1] != '\\'
+        elsif ch == '"' || ch == "'"
+          quote = ch
+        elsif ch == '{'
+          depth += 1
+        elsif ch == '}'
+          depth -= 1
+          return k if depth.zero?
+        end
+      end
+      css.length
+    end
+
+    def split_selectors(head)
+      parts = []
+      depth = 0
+      current = +''
+      head.each_char do |ch|
+        depth += 1 if ch == '(' || ch == '['
+        depth -= 1 if ch == ')' || ch == ']'
+        if ch == ',' && depth.zero?
+          parts << current
+          current = +''
+        else
+          current << ch
+        end
+      end
+      parts << current
+      parts.map(&:strip).reject(&:empty?)
+    end
+
+    def scope_selector(sel)
+      rest = sel.dup
+      root = false
+      while (m = rest.match(/\A(?::root|html|body)(?![\w-])/i))
+        rest = rest[m[0].length..].to_s
+        root = true
+        rest = rest.lstrip if rest.match?(/\A\s/) && rest.lstrip.match?(/\A(?::root|html|body)(?![\w-])/i)
+      end
+      return "#{CHROME_SCOPE}#{rest}" if root
+
+      "#{CHROME_SCOPE} #{sel}"
+    end
+
+    def rule_text_colour(rules, vars, selectors)
+      rules.each do |sel, declarations|
+        next unless selectors.include?(sel) && declarations['color']
+
+        colour = solid_colour(resolve(declarations['color'], vars))
+        return colour if colour
+      end
+      nil
+    end
+
+    # The corner shape used most on buttons: '999px' for round ones
+    def button_radius(rules, vars)
+      radius_of(rules, vars) { |sel| sel.match?(BUTTON_SELECTOR) && !sel.include?(':') }
+    end
+
+    # The corner shape used most on cards and photos (between 4px and 40px)
+    def card_radius(rules, vars)
+      radius_of(rules, vars, card: true) { |sel| sel.match?(/card|image|img|photo|tile|item/i) && !sel.include?(':') }
+    end
+
+    def radius_of(rules, vars, card: false)
+      counts = Hash.new(0)
+      rules.each do |sel, declarations|
+        next unless declarations['border-radius'] && yield(sel)
+
+        value = resolve(declarations['border-radius'], vars).strip.split(/\s+/).first.to_s
+        px = value.end_with?('%') ? 999 : (value.end_with?('rem', 'em') ? value.to_f * 16 : value.to_f)
+        next if px <= 0
+
+        px = 999 if px >= 99
+        next if card && (px < 4 || px > 40)
+
+        counts[px.round] += 1
+      end
+      best = counts.max_by { |px, count| [count, px] }&.first
+      best && "#{best}px"
+    end
+
     def new_version
       "#{Time.current.strftime('%Y%m%d%H%M%S')}-#{SecureRandom.hex(4)}"
     end
@@ -319,10 +659,15 @@ class CustomDesign
       html, details = prepare(File.read(dir.join(index), encoding: 'UTF-8').scrub(''), index, version, page_map,
                               keep_links: keep_links)
       File.write(dir.join(HOME_FILE), html)
+      parts = details.delete(:chrome)
+      chrome = parts ? write_chrome(dir, version, index, parts) : {}
 
       save_preferences(theme, 'version' => version, 'index' => index,
-                              'sale_label' => details[:sale_label].to_s, 'products' => details[:products])
+                              'sale_label' => details[:sale_label].to_s, 'products' => details[:products],
+                              'chrome' => chrome)
       MirrorDesign.remove!(store, theme)
+      # The design's own look replaces the platform style on the other pages too
+      StyleFamily.remove!(store) if chrome.values.any? && defined?(StyleFamily) && StyleFamily.respond_to?(:remove!)
       remove_old_versions(tenant, keep: version)
       store.touch
       details
@@ -389,7 +734,9 @@ class CustomDesign
       rewrite_urls(doc, base, version, keep_links: keep_links)
       link_home(doc, index, version)
       link_shop(doc, page_map)
+      chrome = keep_links ? nil : chrome_parts(doc, version)
       details = template_products(doc, page_map)
+      details[:chrome] = chrome if chrome
 
       head = doc.at_css('head') || doc.root
       head&.add_child('<style>[data-tellora-empty]:empty{display:none!important}</style>')
@@ -415,6 +762,7 @@ class CustomDesign
           next unless node[attr]
           next if attr == 'href' && !%w[a link area].include?(node.name)
           next if keep_links && attr == 'href' && %w[a area].include?(node.name)
+          next if attr == 'href' && %w[a area].include?(node.name) && store_link?(node[attr], version)
 
           node[attr] = file_url(node[attr], base, version)
         end
@@ -429,6 +777,16 @@ class CustomDesign
         node['style'] = css_urls(node['style'], base, version) if node['style']
       end
       doc.css('style').each { |style| style.content = css_urls(style.content, base, version) }
+    end
+
+    # A link to a store page ("/products", "/cart", "/t/nfc-cards") rather than to one of the
+    # design's own files: stays as it is
+    def store_link?(url, version)
+      path = url.to_s.strip.split(/(?=[?#])/, 2).first.to_s
+      return false unless path.start_with?('/') && !path.start_with?('//')
+      return true if path == '/'
+
+      file_path(version, path.delete_prefix('/')).nil?
     end
 
     # Links to the design's own home page (or to "/") open the store's home page

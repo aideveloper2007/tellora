@@ -1,0 +1,16 @@
+<%# Spree 5.1.0's announcement bar (spree_storefront: themes/default/spree/page_sections/_announcement_bar.html.erb),
+    unchanged, except for stores using their owner's uploaded design with its own header
+    (CustomDesign.chrome): that header brings its own bar, so this one is not shown. %>
+<% cd_chrome = (CustomDesign.chrome(current_theme) rescue nil) %>
+<% unless cd_chrome && cd_chrome[:header].present? %>
+<% cache_unless page_builder_enabled?, spree_base_cache_scope.call(section) do %>
+  <% if section.present? && section.text.body.to_plain_text.present? %>
+    <div
+      class='w-full justify-center items-center flex announcement-bar'
+      style='<%= section_styles(section) %>'
+    >
+      <div class='text-sm tracking-widest'><%= section.text.body %></div>
+    </div>
+  <% end %>
+<% end %>
+<% end %>

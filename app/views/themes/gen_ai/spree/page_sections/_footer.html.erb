@@ -1,5 +1,13 @@
 <%# Our copy of spree_storefront's footer for stores on the GenAI theme (Spree::Themes::GenAi reads
-    app/views/themes/gen_ai first), without the "Powered by Spree Commerce" line. %>
+    app/views/themes/gen_ai first), without the "Powered by Spree Commerce" line.
+    A store using its owner's uploaded design (CustomDesign.chrome) shows that design's own footer
+    instead (styled by its stylesheet in spree/shared/_custom_head). %>
+<% cd_chrome = (CustomDesign.chrome(current_theme) rescue nil) %>
+<% if cd_chrome && cd_chrome[:footer].present? %>
+  <div class="cd-chrome cd-footer" id="footer">
+    <%= raw cd_chrome[:footer] %>
+  </div>
+<% else %>
 <% cache_unless page_builder_enabled?, [*spree_base_cache_scope.call(section), current_store] do %>
   <footer
     id='footer'
@@ -59,4 +67,4 @@
     </div>
   </footer>
 <% end %>
-
+<% end %>

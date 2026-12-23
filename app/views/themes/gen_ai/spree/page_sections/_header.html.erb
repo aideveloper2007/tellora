@@ -3,7 +3,24 @@
     theme asks for it (config/design_engine/themes.yml, header: search_bar): logo on the left, a wide search bar in the middle (Spree's
     own search page, with its suggestions), account, wishlist and cart on the right, and below
     a second bar with "All categories" and the store's menu. Same Spree parts (menu, cart and
-    account panes, mobile menu), only arranged and styled differently (public/design_engine/pro.css). %>
+    account panes, mobile menu), only arranged and styled differently (public/design_engine/pro.css).
+    A store using its owner's uploaded design (CustomDesign.chrome) shows that design's own header
+    instead (styled by its stylesheet in spree/shared/_custom_head), with Spree's cart pane kept so
+    "Add to cart" still opens the cart. %>
+<% cd_chrome = (CustomDesign.chrome(current_theme) rescue nil) %>
+<% if cd_chrome && cd_chrome[:header].present? %>
+  <% cd_count = current_order&.item_count.to_i %>
+  <div class="cd-chrome cd-header" id="cd-header">
+    <%= raw cd_chrome[:header].gsub('{{cart_count}}', cd_count.positive? ? cd_count.to_s : '') %>
+  </div>
+  <div
+    data-controller="slideover"
+    data-slideover-invisible-class="translate-x-full,opacity-0"
+    data-slideover-visible-class="translate-x-0,opacity-100"
+    data-slideover-active-target="#slideover-cart">
+    <%= render 'spree/shared/cart_pane', section: section %>
+  </div>
+<% else %>
 <% tl_design = @design_override || (DesignEngine::Spec.for(current_theme) rescue nil) %>
 <% pro = DesignEngine::Themes.header_for(tl_design) == 'search_bar' rescue false %>
 <% search_icon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'.html_safe %>
@@ -201,3 +218,4 @@
 
   <%= render 'spree/shared/search', section: section, logo: section.logo, logo_height: section.preferred_desktop_logo_height %>
 </header>
+<% end %>

@@ -1,0 +1,6 @@
+<%# Every page's <head>, checkout included (Spree renders spree/shared/custom_head in both
+    layouts). For a store using its owner's uploaded design (CustomDesign): the design's fonts
+    and its stylesheet (its header and footer styles under .cd-chrome, and its colours, fonts and
+    corners as Spree's theme variables). Nothing for other stores. %>
+<% cd_chrome = (CustomDesign.chrome(current_theme) rescue nil) %>
+<%= raw(cd_chrome[:head]) if cd_chrome && cd_chrome[:head].present? %>
