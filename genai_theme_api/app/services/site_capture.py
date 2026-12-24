@@ -166,12 +166,46 @@ REWRITE_JS = """(map) => {
     const abs = u.href.split('#')[0];
     return `url(${q}${map[abs] || u.href}${q})`;
   });
-  const swapSrcset = (value) => value.split(',').map(part => {
-    const bits = part.trim().split(/\\s+/);
-    const repl = local(bits[0]);
-    if (repl) bits[0] = repl;
-    return bits.join(' ');
-  }).join(', ');
+  // srcset: "address size, address size". An address can itself hold commas (Wix:
+  // .../v1/fill/w_294,h_294,al_c/file.jpg), so it is read up to the next space, as browsers do
+  const swapSrcset = (value) => {
+    const out = [];
+    let i = 0;
+    while (i < value.length) {
+      while (i < value.length && /[\\s,]/.test(value[i])) i++;
+      if (i >= value.length) break;
+      let j = i;
+      while (j < value.length && !/\\s/.test(value[j])) j++;
+      let url = value.slice(i, j), size = '';
+      if (/,$/.test(url)) {
+        url = url.replace(/,+$/, '');
+      } else {
+        let k = j;
+        while (k < value.length && value[k] !== ',') k++;
+        size = value.slice(j, k).trim();
+        j = k + 1;
+      }
+      i = j;
+      out.push((local(url) || url) + (size ? ' ' + size : ''));
+    }
+    return out.join(', ');
+  };
+
+  // Videos: a site's own script often starts its background videos (Wix, sliders). The copy
+  // has no scripts, so a video without player controls plays by itself (muted, looping, as
+  // background videos do); one that was playing is also made visible, and a video whose
+  // address was set by script gets it as an attribute
+  document.querySelectorAll('video').forEach(v => {
+    const playing = !v.paused && v.readyState >= 2;
+    if (!v.getAttribute('src') && !v.querySelector('source[src]') && /^https?:/i.test(v.currentSrc || '')) {
+      v.setAttribute('src', v.currentSrc);
+    }
+    if (!v.hasAttribute('controls')) {
+      ['autoplay', 'muted', 'loop', 'playsinline'].forEach(a => v.setAttribute(a, ''));
+      v.setAttribute('preload', 'auto');
+    }
+    if (playing) { v.style.opacity = '1'; v.style.visibility = 'visible'; }
+  });
 
   const bare = h => h.replace(/^www[.]/, '');
   document.querySelectorAll('a[href], area[href], form[action]').forEach(el => {
@@ -250,6 +284,13 @@ BLOCKS_JS = r"""() => {
 }"""
 
 
+# The page's videos that can be seen: where they play from and whether they are playing
+VIDEOS_JS = """() => [...document.querySelectorAll('video')].filter(v => {
+  const r = v.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(v).display !== 'none';
+}).map(v => ({ src: (v.currentSrc || v.getAttribute('src') || '').slice(0, 200), playing: !v.paused && v.readyState >= 2 }))"""
+
+
 class CaptureError(Exception):
     pass
 
@@ -309,6 +350,7 @@ class Files:
     def __init__(self):
         self.by_url = {}   # url -> {"path", "content_type", "data"}
         self.total = 0
+        self.partial = set()  # videos the browser loaded in pieces (206): fetched whole later
 
     def add(self, url: str, content_type: str, data: bytes):
         url = url.split("#")[0]
@@ -337,6 +379,16 @@ def _fetch(client: httpx.Client, url: str):
     except httpx.HTTPError:
         pass
     return None
+
+
+def _fetch_partial(files: Files):
+    """Videos the browser only loaded in pieces (range requests, 206): fetched whole, so the
+    copy has the full file. One that is too large keeps playing from its own address."""
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=120, follow_redirects=True) as client:
+        for url in sorted(files.partial - set(files.by_url))[:20]:
+            fetched = _fetch(client, url)
+            if fetched:
+                files.add(url, fetched[0], fetched[1])
 
 
 def _complete_css(files: Files):
@@ -443,6 +495,9 @@ def _capture_in(context, url: str, files: Files) -> dict:
     def keep(response):
         try:
             kind = response.request.resource_type
+            if kind == "media" and response.status == 206:  # a video loaded in pieces
+                files.partial.add(response.url.split("#")[0])
+                return
             if kind not in KEEP_TYPES or response.status != 200:
                 return
             files.add(response.url, response.headers.get("content-type", ""), response.body())
@@ -534,6 +589,7 @@ def _shot(browser, url: str, width: int, port=None) -> dict:
         page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
         _settle(page)
+        videos = page.evaluate(VIDEOS_JS)
         page.add_style_tag(content=FREEZE_CSS)
         page.evaluate(FREEZE_JS)
         page.wait_for_timeout(500)
@@ -542,7 +598,8 @@ def _shot(browser, url: str, width: int, port=None) -> dict:
     finally:
         context.close()
     return {"image": Image.open(io.BytesIO(png)).convert("RGB"), "blocks": info.get("blocks") or [],
-            "broken": info.get("broken") or [], "failed": sorted(failed), "outside": sorted(outside)}
+            "broken": info.get("broken") or [], "failed": sorted(failed), "outside": sorted(outside),
+            "videos": videos or []}
 
 
 def _under(key: str, keys) -> bool:
@@ -741,6 +798,10 @@ def _check_one(browser, port, live_url, file_name, width, live_shot, save):
     result["missing_files"] = sorted(not_loaded - broken_live)[:30]
     result["broken_on_live"] = sorted(not_loaded & broken_live)[:30]
     result["outside_files"] = copy_shot["outside"][:30]
+    # A video playing on the live page that does not play in the copy is a difference too
+    live_playing = [v for v in live_shot.get("videos") or [] if v.get("playing")]
+    copy_playing = sum(1 for v in copy_shot.get("videos") or [] if v.get("playing"))
+    result["videos_not_playing"] = [v["src"] for v in live_playing[copy_playing:]][:10]
     return result, copy_shot
 
 
@@ -800,11 +861,14 @@ def report_text(report: dict) -> str:
                 lines.append("  - file not in the copy: " + f[:160])
             for f in r.get("outside_files") or []:
                 lines.append("  - still loaded from another site: " + f[:160])
+            for f in r.get("videos_not_playing") or []:
+                lines.append("  - video plays on the live site but not in the copy: " + f[:160])
             for f in r.get("broken_on_live") or []:
                 lines.append("  - broken on the live site too (left as it is): " + f[:160])
             for f in r.get("fixed") or []:
                 lines.append("  - fixed: " + f)
-            if not (r.get("problems") or r.get("missing_files") or r.get("outside_files")) and r["match"] >= 99.9:
+            if not (r.get("problems") or r.get("missing_files") or r.get("outside_files")
+                    or r.get("videos_not_playing")) and r["match"] >= 99.9:
                 lines.append("  - no differences")
     return "\n".join(lines)
 
@@ -847,6 +911,7 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                         logger.warning(str(e))
                         targets.pop(name)
 
+            _fetch_partial(files)
             _complete_css(files)
             mapping = files.path_map()
 
