@@ -55,6 +55,11 @@ from app.services.web_guard import UnsafeAddress, check_url, is_public_url
 logger = logging.getLogger(__name__)
 
 WIDTHS = [1440, 1280, 768, 390]
+PHONE_WIDTH = 390              # opened as a real phone (iPhone): sites such as Wix show phones a separate mobile site
+PHONE_HEIGHT = 844
+MOBILE_USER_AGENT = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+                     "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1")
+VARIANT_STYLE_SHARE = 0.03     # share of differing inline styles between widths that needs one copy per width
 VIEW_HEIGHT = 900
 LOAD_TIMEOUT = 60_000          # ms, first load of a page
 IDLE_TIMEOUT = 6_000           # ms, waiting for the network to go quiet (trackers never stop, so keep it short)
@@ -277,7 +282,10 @@ BLOCKS_JS = r"""() => {
       }
     }
   };
-  walk(document.body, 'body', 0, false);
+  // a copy holding one arrangement per screen width: the one shown stands for the page
+  const shown = [...document.body.children].find(c => c.classList && c.classList.contains('tl-w')
+                                                   && getComputedStyle(c).display !== 'none');
+  walk(shown || document.body, 'body', 0, false);
   const broken = [...document.images].filter(i => i.complete && i.naturalWidth === 0 && (i.currentSrc || i.src))
                                      .map(i => i.currentSrc || i.src).slice(0, 50);
   return { blocks: out, broken: broken };
@@ -457,13 +465,19 @@ def _guard_routes(context, allow_local_port=None):
     context.route("**/*", handle)
 
 
-def _fresh_context(browser, allow_local_port=None):
+def _fresh_context(browser, allow_local_port=None, width=None):
     """A new, empty browser session for every page: no cookies or saved data from an earlier
     page. (Stores remember what was viewed, e.g. a "Recently viewed" section, and would show
-    it on the next page.)"""
-    context = browser.new_context(viewport={"width": WIDTHS[0], "height": VIEW_HEIGHT},
-                                  user_agent=USER_AGENT, device_scale_factor=1, locale="en-US",
-                                  service_workers="block")
+    it on the next page.) The phone width is a real phone: phone browser name, touch, and the
+    page's viewport setting obeyed, so the site shows what phones see."""
+    if width == PHONE_WIDTH:
+        context = browser.new_context(viewport={"width": PHONE_WIDTH, "height": PHONE_HEIGHT},
+                                      user_agent=MOBILE_USER_AGENT, device_scale_factor=1, is_mobile=True,
+                                      has_touch=True, locale="en-US", service_workers="block")
+    else:
+        context = browser.new_context(viewport={"width": width or WIDTHS[0], "height": VIEW_HEIGHT},
+                                      user_agent=USER_AGENT, device_scale_factor=1, locale="en-US",
+                                      service_workers="block")
     _guard_routes(context, allow_local_port=allow_local_port)
     return context
 
@@ -480,16 +494,17 @@ def _settle(page):
         pass
 
 
-def _capture_page(browser, url: str, files: Files) -> dict:
-    """Keeps the page's files; returns links to a product and a collection page, and the site's title."""
-    context = _fresh_context(browser)
+def _capture_page(browser, url: str, files: Files, phone: bool = False) -> dict:
+    """Keeps the page's files; returns links to a product and a collection page, and the site's title.
+    phone: opened as a phone, for the files only a phone gets (a separate mobile site)."""
+    context = _fresh_context(browser, width=PHONE_WIDTH if phone else None)
     try:
-        return _capture_in(context, url, files)
+        return _capture_in(context, url, files, phone=phone)
     finally:
         context.close()
 
 
-def _capture_in(context, url: str, files: Files) -> dict:
+def _capture_in(context, url: str, files: Files, phone: bool = False) -> dict:
     page = context.new_page()
 
     def keep(response):
@@ -517,11 +532,12 @@ def _capture_in(context, url: str, files: Files) -> dict:
         raise
 
     _settle(page)
-    for width in WIDTHS[1:]:  # load the images used at the other screen sizes
-        page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+    if not phone:
+        for width in [w for w in WIDTHS[1:] if w != PHONE_WIDTH]:  # images used at the other screen sizes
+            page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+            _settle(page)
+        page.set_viewport_size({"width": WIDTHS[0], "height": VIEW_HEIGHT})
         _settle(page)
-    page.set_viewport_size({"width": WIDTHS[0], "height": VIEW_HEIGHT})
-    _settle(page)
 
     links = page.evaluate(LINKS_JS)
     links["site"] = page.evaluate("""() => ({
@@ -532,9 +548,10 @@ def _capture_in(context, url: str, files: Files) -> dict:
     return links
 
 
-def _rewrite_page(browser, url: str, mapping: dict) -> str:
-    """Opens the page again (files now known) and returns the static copy's HTML."""
-    context = _fresh_context(browser)
+def _rewrite_page(browser, url: str, mapping: dict, width: int = None) -> str:
+    """Opens the page again (files now known) at one screen width and returns the static copy's
+    HTML as the site arranged it for that width."""
+    context = _fresh_context(browser, width=width)
     try:
         page = context.new_page()
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
@@ -543,6 +560,212 @@ def _rewrite_page(browser, url: str, mapping: dict) -> str:
         return page.evaluate(REWRITE_JS, mapping)
     finally:
         context.close()
+
+
+# ---- one copy per screen width --------------------------------------------------------
+#
+# Some sites (Wix, Squarespace...) arrange the page with their own scripts for each screen width,
+# or show phones a separate mobile site. A copy without scripts can hold only one arrangement, so
+# for such a site the page holds the site's arrangement for every width: each in its own
+# <div class="tl-w tl-w-<width>">, with that arrangement's CSS put under that class, and plain CSS
+# shows only the one that fits the screen. A site that arranges itself with CSS alone (Shopify
+# themes) is the same at every width and keeps a single copy.
+
+VARIANT_CSS_NODE = re.compile(
+    r"""<link\b[^>]*\brel=["']?[^"'>]*stylesheet[^>]*>|<style\b[^>]*>.*?</style>""", re.I | re.S)
+HTML_PARTS = re.compile(r"<html\b([^>]*)>.*?<head\b[^>]*>(.*?)</head>\s*<body\b([^>]*)>(.*)</body>", re.I | re.S)
+STATEMENT = re.compile(
+    r"""\s*@(?:import|charset|namespace)\b(?:'[^']*'|"[^"]*"|url\((?:'[^']*'|"[^"]*"|[^)]*)\)|[^;{}'"])*;?""", re.I)
+
+
+def _attr(attrs: str, name: str):
+    m = re.search(r"""\b%s\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))""" % re.escape(name), attrs or "", re.I)
+    return None if not m else (m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4)))
+
+
+def _closing_brace(css: str, start: int) -> int:
+    depth, quote, k = 0, None, start
+    while k < len(css):
+        ch = css[k]
+        if quote:
+            if ch == quote and css[k - 1] != "\\":
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return k
+        k += 1
+    return len(css)
+
+
+def _split_selectors(head: str) -> list:
+    parts, depth, cur = [], 0, ""
+    for ch in head:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _scope_selector(sel: str, scope: str) -> str:
+    rest, root = sel, False
+    while True:
+        m = re.match(r"(?::root|html|body)(?![\w-])", rest, re.I)
+        if not m:
+            break
+        rest, root = rest[m.end():], True
+        if re.match(r"\s+(?::root|html|body)(?![\w-])", rest, re.I):
+            rest = rest.lstrip()
+    return scope + rest if root else f"{scope} {sel}"
+
+
+def _scope_css(css: str, scope: str):
+    """(the @import lines, the rules put under scope: html / body / :root become scope itself)"""
+    imports = []
+
+    def block(text):
+        out, i = [], 0
+        while i < len(text):
+            m = STATEMENT.match(text, i)
+            if m and m.group(0).strip().startswith("@"):
+                if m.group(0).strip().lower().startswith("@import"):
+                    imports.append(m.group(0).strip())
+                i = m.end()
+                continue
+            j = min([x for x in (text.find("{", i), text.find(";", i), text.find("}", i)) if x != -1], default=-1)
+            if j == -1:
+                break
+            if text[j] != "{":
+                i = j + 1
+                continue
+            head = text[i:j].strip()
+            close = _closing_brace(text, j)
+            inner = text[j + 1:close]
+            if head.startswith(("@media", "@supports", "@container", "@layer", "@document")):
+                out.append(head + "{" + block(inner) + "}")
+            elif head.startswith("@"):
+                out.append(head + "{" + inner + "}")
+            else:
+                sels = [_scope_selector(x, scope) for x in _split_selectors(head)]
+                if sels:
+                    out.append(",".join(sels) + "{" + inner + "}")
+            i = close + 1
+        return "\n".join(out)
+
+    body = block(re.sub(r"/\*.*?\*/", "", css or "", flags=re.S))
+    return imports, body
+
+
+def _styles_of(html: str) -> list:
+    return re.findall(r"""\sstyle="([^"]*)\"""", html or "")
+
+
+def _needs_variants(variants: dict) -> bool:
+    """True when the site is arranged differently per width (not by CSS alone)."""
+    widths = sorted(variants, reverse=True)
+    base = variants[widths[0]]
+    base_styles, base_tags = _styles_of(base), len(re.findall(r"<[a-z]", base, re.I))
+    for width in widths[1:]:
+        other = variants[width]
+        tags = len(re.findall(r"<[a-z]", other, re.I))
+        if base_tags and abs(tags - base_tags) / base_tags > 0.05:
+            return True
+        styles = _styles_of(other)
+        longest = max(len(styles), len(base_styles), 1)
+        differing = sum(1 for a, b in zip(base_styles, styles) if a != b) + abs(len(styles) - len(base_styles))
+        if differing / longest > VARIANT_STYLE_SHARE:
+            return True
+    return False
+
+
+def _combine_variants(variants: dict, folder: str) -> str:
+    """One page holding every width's arrangement (see above). Linked stylesheets of the copy get
+    a scoped twin per width next to them (<file>.tlw<width>.css)."""
+    widths = sorted(variants, reverse=True)
+    parts = {}
+    for width in widths:
+        m = HTML_PARTS.search(variants[width])
+        if not m:
+            return variants[widths[0]]
+        parts[width] = {"html": m.group(1), "head": m.group(2), "body_attrs": m.group(3), "body": m.group(4)}
+
+    imports, head_css, external = [], [], []
+
+    def scoped_node(node, width):
+        scope = f".tl-w-{width}"
+        if node.lower().startswith("<style"):
+            open_tag = node[:node.index(">") + 1]
+            found, body = _scope_css(node[len(open_tag):-len("</style>")], scope)
+            imports.extend(found)
+            return f"{open_tag}{body}</style>"
+        href = _attr(node, "href") or ""
+        path = href.split("?")[0].split("#")[0]
+        source = os.path.normpath(os.path.join(folder, path))
+        if not path or re.match(r"^([a-z][a-z0-9+.\-]*:|//)", href, re.I) or not source.startswith(os.path.abspath(folder) + os.sep) \
+                or not os.path.isfile(source):
+            if node not in external:
+                external.append(node)
+            return ""
+        twin = f"{os.path.splitext(path)[0]}.tlw{width}.css"
+        twin_file = os.path.join(folder, twin)
+        if not os.path.exists(twin_file):
+            with open(source, encoding="utf-8", errors="replace") as fh:
+                found, body = _scope_css(fh.read(), scope)
+            with open(twin_file, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(found + [body]))
+        media = _attr(node, "media")
+        return f'<link rel="stylesheet" href="{twin}"' + (f' media="{media}"' if media else "") + ">"
+
+    wrappers = []
+    for width in widths:
+        part = parts[width]
+        for node in VARIANT_CSS_NODE.findall(part["head"]):
+            head_css.append(scoped_node(node, width))
+        body = VARIANT_CSS_NODE.sub(lambda m, w=width: scoped_node(m.group(0), w), part["body"])
+        classes = " ".join(filter(None, [f"tl-w tl-w-{width}", _attr(part["html"], "class"), _attr(part["body_attrs"], "class")]))
+        extra = ""
+        for name, source in (("style", part["body_attrs"]), ("dir", part["html"]), ("dir", part["body_attrs"])):
+            value = _attr(source, name)
+            if value and f' {name}="' not in extra:
+                extra += f' {name}="{value}"'
+        wrappers.append(f'<div class="{classes}"{extra}>\n{body}\n</div>')
+
+    # which arrangement each screen gets: the nearest captured width
+    rules = [".tl-w{display:none}"]
+    for i, width in enumerate(widths):
+        upper = (widths[i - 1] + width) / 2 if i > 0 else None
+        lower = (width + widths[i + 1]) / 2 if i + 1 < len(widths) else None
+        cond = " and ".join(filter(None, [f"(min-width:{lower}px)" if lower else "",
+                                          f"(max-width:{upper - 0.02:.2f}px)" if upper else ""]))
+        rules.append(f"@media {cond}{{.tl-w-{width}{{display:block}}}}" if cond else f".tl-w-{width}{{display:block}}")
+
+    # Phones: the phone arrangement, picked by the phone's screen (a site's phone page can set its
+    # own viewport, e.g. width=980, which changes the page width but not the screen)
+    if PHONE_WIDTH in widths:
+        rules.append(f"@media (max-device-width:579.98px){{.tl-w{{display:none}}.tl-w-{PHONE_WIDTH}{{display:block}}}}")
+    viewport_re = r"""<meta\b[^>]*\bname=["']?viewport[^>]*>"""
+    phone_viewport = re.search(viewport_re, parts.get(PHONE_WIDTH, {}).get("head", ""), re.I)
+    viewport = phone_viewport.group(0) if phone_viewport else '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    base_head = VARIANT_CSS_NODE.sub("", parts[widths[0]]["head"])
+    base_head = re.sub(viewport_re, "", base_head, flags=re.I)
+    head = (viewport + "\n" + base_head + "\n"
+            + ("<style>" + "\n".join(dict.fromkeys(imports)) + "</style>\n" if imports else "")
+            + "\n".join(external) + "\n" + "\n".join(n for n in head_css if n)
+            + "\n<style>html,body{margin:0;padding:0}" + "".join(rules) + "</style>")
+    lang = _attr(parts[widths[0]]["html"], "lang")
+    return (f'<!DOCTYPE html>\n<html{f" lang={chr(34)}{lang}{chr(34)}" if lang else ""}>\n<head>\n{head}\n</head>\n'
+            f"<body>\n" + "\n".join(wrappers) + "\n</body>\n</html>\n")
 
 
 # ---- pixel check ----------------------------------------------------------------
@@ -568,7 +791,7 @@ def _serve(folder: str):
 def _shot(browser, url: str, width: int, port=None) -> dict:
     """Full-page picture plus the page's sections. For the copy (port set) also the files it
     could not load: 'failed' (not in the copy) and 'outside' (still loaded from another site)."""
-    context = _fresh_context(browser, allow_local_port=port)
+    context = _fresh_context(browser, allow_local_port=port, width=width)
     failed, outside = set(), set()
     try:
         page = context.new_page()
@@ -586,7 +809,8 @@ def _shot(browser, url: str, width: int, port=None) -> dict:
                 except Exception:
                     pass
             page.on("response", watch)
-        page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+        if width != PHONE_WIDTH:
+            page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
         _settle(page)
         videos = page.evaluate(VIDEOS_JS)
@@ -910,15 +1134,27 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                     except CaptureError as e:
                         logger.warning(str(e))
                         targets.pop(name)
+            for live in targets.values():  # what phones get (a separate mobile site keeps other files)
+                try:
+                    _capture_page(browser, live, files, phone=True)
+                except Exception as e:
+                    logger.warning(f"phone view of {live}: {e}")
 
             _fetch_partial(files)
             _complete_css(files)
             mapping = files.path_map()
 
             names = {"home": "index.html", "product": "product.html", "collection": "collection.html"}
-            pages = {}
+            variants = {}
             for name, live in targets.items():
-                pages[name] = _rewrite_page(browser, live, mapping)
+                variants[name] = {}
+                for width in WIDTHS:
+                    try:
+                        variants[name][width] = _rewrite_page(browser, live, mapping, width=width)
+                    except Exception as e:
+                        logger.warning(f"{live} at {width}px: {e}")
+                if WIDTHS[0] not in variants[name]:
+                    variants[name][WIDTHS[0]] = _rewrite_page(browser, live, mapping)
 
             folder = keep_folder or tempfile.mkdtemp(prefix="capture-")
             os.makedirs(folder, exist_ok=True)  # a page with no saved files still writes its HTML here
@@ -927,9 +1163,13 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "wb") as fh:
                     fh.write(entry["data"])
-            for name, html in pages.items():
+            pages = {}
+            for name, by_width in variants.items():
+                multi = len(by_width) > 1 and _needs_variants(by_width)
+                pages[name] = _combine_variants(by_width, folder) if multi else by_width[WIDTHS[0]]
+                logger.info(f"{name}: {'one copy per width' if multi else 'one copy'} ({sorted(by_width)})")
                 with open(os.path.join(folder, names[name]), "w", encoding="utf-8") as fh:
-                    fh.write(html)
+                    fh.write(pages[name])
 
             report, previews = {}, {}
             if pixel_check:
