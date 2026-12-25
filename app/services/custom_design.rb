@@ -794,9 +794,8 @@ class CustomDesign
         SRCSET_ATTRIBUTES.each do |attr|
           next unless node[attr]
 
-          node[attr] = node[attr].split(',').map do |part|
-            url, size = part.strip.split(/\s+/, 2)
-            [file_url(url.to_s, base, version), size].compact.join(' ')
+          node[attr] = srcset_entries(node[attr]).map do |url, size|
+            [file_url(url, base, version), size.presence].compact.join(' ')
           end.join(', ')
         end
         node['style'] = css_urls(node['style'], base, version) if node['style']
@@ -812,6 +811,35 @@ class CustomDesign
       return true if path == '/'
 
       file_path(version, path.delete_prefix('/')).nil?
+    end
+
+    # srcset "address size, address size" -> [[address, size], ...]. An address can hold commas
+    # itself (Wix: .../v1/fill/w_294,h_294,al_c/file.jpg), so it is read up to the next space, as
+    # browsers do; the size runs to the next comma.
+    def srcset_entries(value)
+      text = value.to_s
+      entries = []
+      i = 0
+      while i < text.length
+        i += 1 while i < text.length && text[i].match?(/[\s,]/)
+        break if i >= text.length
+
+        j = i
+        j += 1 while j < text.length && !text[j].match?(/\s/)
+        url = text[i...j]
+        size = ''
+        if url.end_with?(',')
+          url = url.sub(/,+\z/, '')
+        else
+          k = j
+          k += 1 while k < text.length && text[k] != ','
+          size = text[j...k].strip
+          j = k + 1
+        end
+        i = j
+        entries << [url, size]
+      end
+      entries
     end
 
     # Links to the design's own home page (or to "/") open the store's home page
