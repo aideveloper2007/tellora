@@ -788,27 +788,29 @@ def _serve(folder: str):
     return server
 
 
-def _shot(browser, url: str, width: int, port=None) -> dict:
+def _shot(browser, url: str, width: int, port=None, watch: bool = False) -> dict:
     """Full-page picture plus the page's sections. For the copy (port set) also the files it
     could not load: 'failed' (not in the copy) and 'outside' (still loaded from another site)."""
     context = _fresh_context(browser, allow_local_port=port, width=width)
     failed, outside = set(), set()
     try:
         page = context.new_page()
-        if port:
-            def watch(response):
+        if port or watch:
+            # port: the copy served here ('failed' = not in the copy, 'outside' = still from another
+            # site); watch: a finished store, where every file that does not load counts as failed
+            def on_response(response):
                 try:
                     kind = response.request.resource_type
                     host = urlsplit(response.url).hostname
                     if kind not in KEEP_TYPES:
                         return
-                    if host == "127.0.0.1" and response.status >= 400:
+                    if response.status >= 400 and (watch or host == "127.0.0.1"):
                         failed.add(response.url)
-                    elif host != "127.0.0.1" and response.ok:
+                    elif port and host != "127.0.0.1" and response.ok:
                         outside.add(response.url)
                 except Exception:
                     pass
-            page.on("response", watch)
+            page.on("response", on_response)
         if width != PHONE_WIDTH:
             page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
@@ -1113,16 +1115,59 @@ def _folder_files(folder: str) -> list:
     return out
 
 
+def _launch(p):
+    launch = {"args": ["--no-sandbox", "--disable-dev-shm-usage"]}
+    if os.environ.get("CHROMIUM_PATH"):  # a system Chrome instead of Playwright's own (tests)
+        launch["executable_path"] = os.environ["CHROMIUM_PATH"]
+    return p.chromium.launch(**launch)
+
+
+def check_store(live_url: str, store_url: str) -> dict:
+    """The finished store against the live site it was copied from (home page, every width):
+    pixel match, sections that differ, every photo, video or other file the store could not
+    load, and videos that play on the live site but not in the store. Run after the store is
+    made, so a fault anywhere between the copy and the store is found, not only in the copy.
+
+      { "report": {"home": {"1440": {...}, ...}}, "report_text": "...", "missing_files": [...] }
+    """
+    live_url, store_url = check_url(live_url), check_url(store_url)
+    started = time.time()
+    widths = {}
+    with sync_playwright() as p:
+        browser = _launch(p)
+        try:
+            for width in WIDTHS:
+                try:
+                    live = _shot(browser, live_url, width)
+                    store = _shot(browser, store_url, width, watch=True)
+                    result = _compare(live["image"], store["image"])
+                    result["problems"] = _find_problems(live, store)
+                    broken_live = set(live["broken"])
+                    not_loaded = set(store["failed"]) | set(store["broken"])
+                    result["missing_files"] = sorted(not_loaded - broken_live)[:50]
+                    result["broken_on_live"] = sorted(not_loaded & broken_live)[:30]
+                    result["outside_files"] = []
+                    live_playing = [v for v in live.get("videos") or [] if v.get("playing")]
+                    store_playing = sum(1 for v in store.get("videos") or [] if v.get("playing"))
+                    result["videos_not_playing"] = [v["src"] for v in live_playing[store_playing:]][:10]
+                    widths[str(width)] = result
+                except Exception as e:
+                    widths[str(width)] = {"error": f"{type(e).__name__}: {e}"[:200]}
+        finally:
+            browser.close()
+    report = {"home": widths}
+    missing = sorted({f for r in widths.values() for f in r.get("missing_files") or []})
+    logger.info(f"Checked {store_url} against {live_url} in {round(time.time() - started)}s: {len(missing)} missing files")
+    return {"report": report, "report_text": report_text(report), "missing_files": missing}
+
+
 def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) -> dict:
     url = check_url(url)
     started = time.time()
     files = Files()
 
     with sync_playwright() as p:
-        launch = {"args": ["--no-sandbox", "--disable-dev-shm-usage"]}
-        if os.environ.get("CHROMIUM_PATH"):  # a system Chrome instead of Playwright's own (tests)
-            launch["executable_path"] = os.environ["CHROMIUM_PATH"]
-        browser = p.chromium.launch(**launch)
+        browser = _launch(p)
         try:
             links = _capture_page(browser, url, files)
             targets = {"home": url}

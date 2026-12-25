@@ -11,6 +11,8 @@
 #   apply    -> theme saved in the store, images attached, set as the active theme
 #   products -> AI starter products (SampleProductsGenerator), or the moved store's own
 #               products (ProductImporter)
+#   check    -> only for "Move my store": once the store is ready, the finished store is checked
+#               against the live site in the background (StoreCheckJob)
 #
 # Every step is safe to run again, so "Try again" continues from the step that failed.
 class StoreProvisioner
@@ -33,6 +35,7 @@ class StoreProvisioner
 
     @build.mark_done!
     log "Store #{@build.tenant_code} is ready"
+    queue_store_check
   rescue StandardError => e
     log "Failed at step '#{@build.current_step}': #{e.class} - #{e.message}"
     log e.backtrace.first(8).join("\n")
@@ -213,6 +216,15 @@ class StoreProvisioner
       StoreNavigation.set_up!(store: store, theme: store.themes.find_by(default: true))
     end
     @build.complete_step!('products')
+  end
+
+  # ---- after: check the finished store ("Move my store") ----------------------------
+
+  # A minute later, so the store's pages and caches are ready. Never stops the build.
+  def queue_store_check
+    StoreCheckJob.perform_in(60, @build.id) if @build.site_move?
+  rescue StandardError => e
+    log "Store check not queued: #{e.class} - #{e.message}"
   end
 
   # ---- helpers -------------------------------------------------------------------

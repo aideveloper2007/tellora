@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 import logging
 
 from app.config import settings
-from app.api.v1 import conversations, themes, images, admin
+from app.api.v1 import conversations, themes, images, admin, store_check
 from app.services.pixabay_service import PixabayService
 from app.services.mock_llm import initialize_mock_llm
 from app.services.claude_llm import initialize_claude_llm
@@ -170,6 +170,12 @@ app.include_router(
     admin.router,
     prefix="/api/v1",
     tags=["Admin"]
+)
+
+app.include_router(
+    store_check.router,
+    prefix="/api/v1",
+    tags=["Store check"]
 )
 
 
