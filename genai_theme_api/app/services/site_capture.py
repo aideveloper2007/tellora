@@ -277,6 +277,7 @@ BLOCKS_JS = r"""() => {
       const dyn = inDynamic || dynamic.test(cls) || dynamic.test(c.id || '');
       if (depth <= 3 || (r.width >= vw * 0.4 && r.height >= 24)) {
         out.push({ k: key, n: nameOf(c), y: Math.round(r.top + window.scrollY), h: Math.round(r.height), v: visible,
+                   x: Math.round(r.left + window.scrollX), w: Math.round(r.width),
                    t: (c.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60), dyn: dyn });
         if (depth < 12 && out.length < 2500) walk(c, key, depth + 1, dyn);
       }
@@ -881,19 +882,39 @@ def _problem_text(p: dict) -> str:
 
 
 def _bands(diff: Image.Image) -> list:
-    """Rows of the page that differ, merged: [[from_y, to_y, percent different], ...]"""
+    """Rows of the page that differ, merged: [[from_y, to_y, percent different, from_x, to_x], ...]"""
     rows = []
     for top in range(0, diff.height, BAND):
         strip = diff.crop((0, top, diff.width, min(top + BAND, diff.height)))
         changed = strip.histogram()[255]
         share = 100 * changed / (strip.width * strip.height)
         if share >= 0.5:
+            box = strip.getbbox() or (0, 0, diff.width, 0)
             if rows and rows[-1][1] == top:
                 rows[-1][1] = top + strip.height
                 rows[-1][2] = round(max(rows[-1][2], share), 1)
+                rows[-1][3], rows[-1][4] = min(rows[-1][3], box[0]), max(rows[-1][4], box[2])
             else:
-                rows.append([top, top + strip.height, round(share, 1)])
+                rows.append([top, top + strip.height, round(share, 1), box[0], box[2]])
     return rows[:20]
+
+
+def _areas(rows: list, live_blocks: list) -> list:
+    """Where the page differs, in words: each band of different rows with the smallest section of
+    the live page that holds it (its name and first words), so the report says what to fix."""
+    areas = []
+    for row in rows:
+        top, bottom, share = row[0], row[1], row[2]
+        left, right = (row[3], row[4]) if len(row) > 4 else (0, 10 ** 6)
+        fits_x = lambda b: b.get("x", 0) <= left + 20 and b.get("x", 0) + b.get("w", 10 ** 6) >= right - 20
+        holders = [b for b in live_blocks if b.get("v") and b["h"] > 0 and fits_x(b)
+                   and b["y"] <= top + 20 and b["y"] + b["h"] >= bottom - 20]
+        inside = [b for b in live_blocks if b.get("v") and b["h"] > 0 and top <= b["y"] < bottom]
+        best = min(holders, key=lambda b: b["h"]) if holders else (max(inside, key=lambda b: b["h"]) if inside else None)
+        areas.append({"from": top, "to": bottom, "share": share,
+                      "section": best["n"] if best else "", "text": (best or {}).get("t", "")[:60],
+                      "changes_by_itself": bool(best and best.get("dyn"))})
+    return areas
 
 
 def _jpeg(image: Image.Image, width: int) -> str:
@@ -1019,6 +1040,7 @@ def _check_one(browser, port, live_url, file_name, width, live_shot, save):
     result = _compare(live_shot["image"], copy_shot["image"], save=save)
     problems = _find_problems(live_shot, copy_shot)
     result["problems"] = problems
+    result["different_areas"] = _areas(result["different_rows"], live_shot["blocks"])
     broken_live = set(live_shot["broken"])
     not_loaded = set(copy_shot["failed"]) | set(copy_shot["broken"])
     result["missing_files"] = sorted(not_loaded - broken_live)[:30]
@@ -1083,6 +1105,10 @@ def report_text(report: dict) -> str:
                                 f"height original {r['original_height']}px / copy {r['copy_height']}px")
             for p in r.get("problems") or []:
                 lines.append("  - " + _problem_text(p))
+            for a in r.get("different_areas") or []:
+                what = a["section"] + (f' "{a["text"][:40]}"' if a.get("text") else "")
+                lines.append(f"  - looks different at {a['from']}-{a['to']}px ({a['share']}% of it): {what or 'page'}"
+                             + (" [changes by itself: slider/marquee/timer]" if a.get("changes_by_itself") else ""))
             for f in r.get("missing_files") or []:
                 lines.append("  - file not in the copy: " + f[:160])
             for f in r.get("outside_files") or []:
@@ -1094,7 +1120,7 @@ def report_text(report: dict) -> str:
             for f in r.get("fixed") or []:
                 lines.append("  - fixed: " + f)
             if not (r.get("problems") or r.get("missing_files") or r.get("outside_files")
-                    or r.get("videos_not_playing")) and r["match"] >= 99.9:
+                    or r.get("videos_not_playing") or r.get("different_areas")) and r["match"] >= 99.9:
                 lines.append("  - no differences")
     return "\n".join(lines)
 
@@ -1142,6 +1168,7 @@ def check_store(live_url: str, store_url: str) -> dict:
                     store = _shot(browser, store_url, width, watch=True)
                     result = _compare(live["image"], store["image"])
                     result["problems"] = _find_problems(live, store)
+                    result["different_areas"] = _areas(result["different_rows"], live["blocks"])
                     broken_live = set(live["broken"])
                     not_loaded = set(store["failed"]) | set(store["broken"])
                     result["missing_files"] = sorted(not_loaded - broken_live)[:50]
