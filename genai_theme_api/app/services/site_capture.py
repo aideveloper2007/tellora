@@ -90,9 +90,17 @@ CSS_IMPORT = re.compile(r"""@import\s+(?:url\()?\s*(['"])([^'"]+)\1""", re.I)
 # Stops transitions, so both pages are photographed in the same state
 FREEZE_CSS = ("*,*::before,*::after{transition:none!important;caret-color:transparent!important}"
               "html{scroll-behavior:auto!important}")
-# Puts every CSS animation (marquees, tickers, fades) at its start, on both pages
+# Same moment on both pages: endless animations (marquees, tickers, spinners) are put at their
+# start; one-time animations (fade-in / slide-in when a section scrolls into view, as on Wix)
+# are put at their end, the way a visitor sees the page once it has appeared. (Putting those at
+# their start too would hide the very sections being compared.)
 FREEZE_JS = """() => {
-  document.getAnimations().forEach(a => { try { a.pause(); a.currentTime = 0; } catch (e) {} });
+  document.getAnimations().forEach(a => {
+    try {
+      const endless = a.effect && a.effect.getComputedTiming().iterations === Infinity;
+      if (endless) { a.pause(); a.currentTime = 0; } else if (a.playState !== 'finished') { a.finish(); }
+    } catch (e) {}
+  });
   document.querySelectorAll('video').forEach(v => { try { v.pause(); v.currentTime = 0; } catch (e) {} });
 }"""
 
@@ -153,6 +161,17 @@ LINKS_JS = """() => {
 
 # Turns the live page into a static copy: removes scripts, points file addresses at the saved copies
 REWRITE_JS = """(map) => {
+  // One-time animations (a section fading or sliding in when scrolled into view) are run to
+  // their end and their end state is written onto the element, so the copy shows the section
+  // as visitors see it, not half-way or still hidden (the copy has no scripts to run them)
+  document.getAnimations().forEach(a => {
+    try {
+      const endless = a.effect && a.effect.getComputedTiming().iterations === Infinity;
+      if (endless) return;
+      if (a.playState !== 'finished') a.finish();
+      if (a.effect && a.effect.target && a.commitStyles) { a.commitStyles(); a.cancel(); }
+    } catch (e) {}
+  });
   // A copied file -> its copy; any other file -> its full address, so it means the same
   // file as on the live page wherever the copy is opened from
   const local = (value) => {
