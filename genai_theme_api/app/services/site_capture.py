@@ -715,11 +715,17 @@ def _scope_selector(sel: str, scope: str) -> str:
     return scope + rest if root else f"{scope} {sel}"
 
 
-def _scope_css(css: str, scope: str):
-    """(the @import lines, the rules put under scope: html / body / :root become scope itself)"""
+ROOT_ONLY = re.compile(r"^(?::root|html)(?![\w-])", re.I)
+
+
+def _scope_css(css: str, scope: str, roots: list = None):
+    """(the @import lines, the rules put under scope: body becomes scope itself). Rules for the
+    page root (html, :root) stay on the root, where rem sizes are measured from (a theme's
+    html{font-size:62.5%} sizes all its text): they are added to roots (with their @media) when
+    a list is given, so the caller can show them only for that arrangement's screens."""
     imports = []
 
-    def block(text):
+    def block(text, media=()):
         out, i = [], 0
         while i < len(text):
             m = STATEMENT.match(text, i)
@@ -738,11 +744,19 @@ def _scope_css(css: str, scope: str):
             close = _closing_brace(text, j)
             inner = text[j + 1:close]
             if head.startswith(("@media", "@supports", "@container", "@layer", "@document")):
-                out.append(head + "{" + block(inner) + "}")
+                out.append(head + "{" + block(inner, media + (head,)) + "}")
             elif head.startswith("@"):
                 out.append(head + "{" + inner + "}")
             else:
-                sels = [_scope_selector(x, scope) for x in _split_selectors(head)]
+                selectors = _split_selectors(head)
+                on_root = [x for x in selectors if ROOT_ONLY.match(x) and not re.search(r"\bbody\b|\s", x)]
+                if roots is not None and on_root:
+                    rule = ",".join(on_root) + "{" + inner + "}"
+                    for wrapper in reversed(media):
+                        rule = wrapper + "{" + rule + "}"
+                    roots.append(rule)
+                    selectors = [x for x in selectors if x not in on_root]
+                sels = [_scope_selector(x, scope) for x in selectors]
                 if sels:
                     out.append(",".join(sels) + "{" + inner + "}")
             i = close + 1
@@ -787,11 +801,25 @@ def _combine_variants(variants: dict, folder: str) -> str:
 
     imports, head_css, external = [], [], []
 
+    # which arrangement each screen gets: the nearest captured width (phones by their screen)
+    conditions = {}
+    for i, width in enumerate(widths):
+        upper = (widths[i - 1] + width) / 2 if i > 0 else None
+        lower = (width + widths[i + 1]) / 2 if i + 1 < len(widths) else None
+        cond = " and ".join(filter(None, [f"(min-width:{lower}px)" if lower else "",
+                                          f"(max-width:{upper - 0.02:.2f}px)" if upper else ""]))
+        if PHONE_WIDTH in widths and width != PHONE_WIDTH:
+            cond = f"{cond or '(min-width:0px)'} and (min-device-width:580px)"
+        elif width == PHONE_WIDTH and cond:
+            cond = f"{cond}, (max-device-width:579.98px)"
+        conditions[width] = cond
+    roots = {width: [] for width in widths}
+
     def scoped_node(node, width):
         scope = f".tl-w-{width}"
         if node.lower().startswith("<style"):
             open_tag = node[:node.index(">") + 1]
-            found, body = _scope_css(node[len(open_tag):-len("</style>")], scope)
+            found, body = _scope_css(node[len(open_tag):-len("</style>")], scope, roots[width])
             imports.extend(found)
             return f"{open_tag}{body}</style>"
         href = _attr(node, "href") or ""
@@ -805,10 +833,15 @@ def _combine_variants(variants: dict, folder: str) -> str:
         twin = f"{os.path.splitext(path)[0]}.tlw{width}.css"
         twin_file = os.path.join(folder, twin)
         if not os.path.exists(twin_file):
+            twin_roots = []
             with open(source, encoding="utf-8", errors="replace") as fh:
-                found, body = _scope_css(fh.read(), scope)
+                found, body = _scope_css(fh.read(), scope, twin_roots)
+            cond = conditions.get(width)
+            root_css = "\n".join(twin_roots)
+            if root_css and cond:
+                root_css = f"@media {cond}{{{root_css}}}"
             with open(twin_file, "w", encoding="utf-8") as fh:
-                fh.write("\n".join(found + [body]))
+                fh.write("\n".join(found + [root_css, body]))
         media = _attr(node, "media")
         return f'<link rel="stylesheet" href="{twin}"' + (f' media="{media}"' if media else "") + ">"
 
@@ -826,19 +859,16 @@ def _combine_variants(variants: dict, folder: str) -> str:
                 extra += f' {name}="{value}"'
         wrappers.append(f'<div class="{classes}"{extra}>\n{body}\n</div>')
 
-    # which arrangement each screen gets: the nearest captured width
     rules = [".tl-w{display:none}"]
-    for i, width in enumerate(widths):
-        upper = (widths[i - 1] + width) / 2 if i > 0 else None
-        lower = (width + widths[i + 1]) / 2 if i + 1 < len(widths) else None
-        cond = " and ".join(filter(None, [f"(min-width:{lower}px)" if lower else "",
-                                          f"(max-width:{upper - 0.02:.2f}px)" if upper else ""]))
+    for width in widths:
+        cond = conditions[width]
         rules.append(f"@media {cond}{{.tl-w-{width}{{display:block}}}}" if cond else f".tl-w-{width}{{display:block}}")
-
-    # Phones: the phone arrangement, picked by the phone's screen (a site's phone page can set its
-    # own viewport, e.g. width=980, which changes the page width but not the screen)
-    if PHONE_WIDTH in widths:
-        rules.append(f"@media (max-device-width:579.98px){{.tl-w{{display:none}}.tl-w-{PHONE_WIDTH}{{display:block}}}}")
+    # each arrangement's rules for the page root (html / :root), only on its screens
+    root_rules = []
+    for width in widths:
+        if roots[width]:
+            css = "\n".join(roots[width])
+            root_rules.append(f"@media {conditions[width]}{{{css}}}" if conditions[width] else css)
     viewport_re = r"""<meta\b[^>]*\bname=["']?viewport[^>]*>"""
     phone_viewport = re.search(viewport_re, parts.get(PHONE_WIDTH, {}).get("head", ""), re.I)
     viewport = phone_viewport.group(0) if phone_viewport else '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -847,6 +877,7 @@ def _combine_variants(variants: dict, folder: str) -> str:
     head = (viewport + "\n" + base_head + "\n"
             + ("<style>" + "\n".join(dict.fromkeys(imports)) + "</style>\n" if imports else "")
             + "\n".join(external) + "\n" + "\n".join(n for n in head_css if n)
+            + ("\n<style>" + "\n".join(root_rules) + "</style>" if root_rules else "")
             + "\n<style>html,body{margin:0;padding:0}" + "".join(rules) + "</style>")
     lang = _attr(parts[widths[0]]["html"], "lang")
     return (f'<!DOCTYPE html>\n<html{f" lang={chr(34)}{lang}{chr(34)}" if lang else ""}>\n<head>\n{head}\n</head>\n'
