@@ -28,6 +28,7 @@ Test it on its own (writes the package to a folder and prints the report):
     python -m app.services.site_capture https://yourstore.com /tmp/capture
 """
 import base64
+import html as html_lib
 import hashlib
 import http.server
 import io
@@ -633,14 +634,45 @@ def _capture_in(context, url: str, files: Files, phone: bool = False) -> dict:
     return links
 
 
-def _rewrite_page(browser, url: str, mapping: dict, width: int = None) -> str:
+# How the page is arranged at this width, leaving out the parts that move by themselves
+# (sliders, scrolling bars, carousels, countdowns: their positions change with the width and the
+# moment, on any site): the inline sizes / positions and how many elements there are. Two widths
+# with the same fingerprint are arranged by CSS alone, so one copy serves both.
+FINGERPRINT_JS = r"""() => {
+  const moving = /slide|carousel|swiper|slick|splide|flickity|glide|marquee|ticker|countdown|timer|announcement|rotat|scrolling|testimonial|scroller/i;
+  const seen = new Map();
+  const inMoving = el => {
+    const path = [];
+    let found = false;
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      if (seen.has(e)) { found = seen.get(e); break; }
+      path.push(e);
+      const name = e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + (e.id || '');
+      if (moving.test(name)) { found = true; break; }
+    }
+    path.forEach(e => seen.set(e, found));
+    return found;
+  };
+  const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META']);
+  const els = [...document.body.querySelectorAll('*')].filter(e => !skip.has(e.tagName) && !inMoving(e));
+  return { tags: els.length, styles: els.map(e => e.getAttribute('style') || '').filter(Boolean) };
+}"""
+
+
+def _rewrite_page(browser, url: str, mapping: dict, width: int = None, fingerprints: dict = None) -> str:
     """Opens the page again (files now known) at one screen width and returns the static copy's
-    HTML as the site arranged it for that width."""
+    HTML as the site arranged it for that width (and its arrangement's fingerprint in
+    fingerprints[width], when a dict is given)."""
     context = _fresh_context(browser, width=width)
     try:
         page = context.new_page()
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
         _settle(page)
+        if fingerprints is not None:
+            try:
+                fingerprints[width or WIDTHS[0]] = page.evaluate(FINGERPRINT_JS)
+            except Exception:
+                pass
         # Addresses are made relative to the copy's root (index.html sits there)
         return page.evaluate(REWRITE_JS, mapping)
     finally:
@@ -770,9 +802,23 @@ def _styles_of(html: str) -> list:
     return re.findall(r"""\sstyle="([^"]*)\"""", html or "")
 
 
-def _needs_variants(variants: dict) -> bool:
-    """True when the site is arranged differently per width (not by CSS alone)."""
+def _needs_variants(variants: dict, fingerprints: dict = None) -> bool:
+    """True when the site is arranged differently per width (not by CSS alone). With the
+    widths' fingerprints (FINGERPRINT_JS), parts that move by themselves are left out, so a
+    Shopify store with a scrolling top bar or a slider keeps its single copy."""
     widths = sorted(variants, reverse=True)
+    if fingerprints and all(w in fingerprints for w in widths):
+        base = fingerprints[widths[0]]
+        for width in widths[1:]:
+            other = fingerprints[width]
+            if base["tags"] and abs(other["tags"] - base["tags"]) / base["tags"] > 0.05:
+                return True
+            longest = max(len(other["styles"]), len(base["styles"]), 1)
+            differing = sum(1 for a, b in zip(base["styles"], other["styles"]) if a != b) \
+                + abs(len(other["styles"]) - len(base["styles"]))
+            if differing / longest > VARIANT_STYLE_SHARE:
+                return True
+        return False
     base = variants[widths[0]]
     base_styles, base_tags = _styles_of(base), len(re.findall(r"<[a-z]", base, re.I))
     for width in widths[1:]:
@@ -848,6 +894,11 @@ def _combine_variants(variants: dict, folder: str) -> str:
     wrappers = []
     for width in widths:
         part = parts[width]
+        # values a site's script writes on the page root (<html style="--header-height:173px">):
+        # kept on the root, for this arrangement's screens
+        root_style = html_lib.unescape(_attr(part["html"], "style") or "").strip()
+        if root_style:
+            roots[width].append("html{" + root_style.replace("}", "") + "}")
         for node in VARIANT_CSS_NODE.findall(part["head"]):
             head_css.append(scoped_node(node, width))
         body = VARIANT_CSS_NODE.sub(lambda m, w=width: scoped_node(m.group(0), w), part["body"])
@@ -857,6 +908,11 @@ def _combine_variants(variants: dict, folder: str) -> str:
             value = _attr(source, name)
             if value and f' {name}="' not in extra:
                 extra += f' {name}="{value}"'
+        # data-* of the page root and body (a theme's CSS may test html[data-...] / body[data-...])
+        for source in (part["html"], part["body_attrs"]):
+            for name, value in re.findall(r'\s(data-[\w-]+)\s*=\s*"([^"]*)"', source or ""):
+                if f' {name}="' not in extra:
+                    extra += f' {name}="{value}"'
         wrappers.append(f'<div class="{classes}"{extra}>\n{body}\n</div>')
 
     rules = [".tl-w{display:none}"]
@@ -1332,16 +1388,17 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
             mapping = files.path_map()
 
             names = {"home": "index.html", "product": "product.html", "collection": "collection.html"}
-            variants = {}
+            variants, fingerprints = {}, {}
             for name, live in targets.items():
-                variants[name] = {}
+                variants[name], fingerprints[name] = {}, {}
                 for width in WIDTHS:
                     try:
-                        variants[name][width] = _rewrite_page(browser, live, mapping, width=width)
+                        variants[name][width] = _rewrite_page(browser, live, mapping, width=width,
+                                                              fingerprints=fingerprints[name])
                     except Exception as e:
                         logger.warning(f"{live} at {width}px: {e}")
                 # a site arranged by scripts per width: also the other common screen widths
-                if len(variants[name]) > 1 and _needs_variants(variants[name]):
+                if len(variants[name]) > 1 and _needs_variants(variants[name], fingerprints[name]):
                     for width in [w for w in VARIANT_WIDTHS if w not in variants[name]]:
                         try:
                             variants[name][width] = _rewrite_page(browser, live, mapping, width=width)
@@ -1359,7 +1416,8 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                     fh.write(entry["data"])
             pages = {}
             for name, by_width in variants.items():
-                multi = len(by_width) > 1 and _needs_variants(by_width)
+                checked = {w: v for w, v in by_width.items() if w in WIDTHS}
+                multi = len(checked) > 1 and _needs_variants(checked, fingerprints.get(name))
                 pages[name] = _combine_variants(by_width, folder) if multi else by_width[WIDTHS[0]]
                 logger.info(f"{name}: {'one copy per width' if multi else 'one copy'} ({sorted(by_width)})")
                 with open(os.path.join(folder, names[name]), "w", encoding="utf-8") as fh:
