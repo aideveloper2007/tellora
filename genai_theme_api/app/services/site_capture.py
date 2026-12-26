@@ -101,7 +101,18 @@ FREEZE_JS = """() => {
       if (endless) { a.pause(); a.currentTime = 0; } else if (a.playState !== 'finished') { a.finish(); }
     } catch (e) {}
   });
-  document.querySelectorAll('video').forEach(v => { try { v.pause(); v.currentTime = 0; } catch (e) {} });
+  // videos at their first frame on both pages, shown as they are while playing (a site's script
+  // may hide a paused background video behind a still picture)
+  document.querySelectorAll('video').forEach(v => {
+    try {
+      v.pause(); v.currentTime = 0;
+      if (!v.hasAttribute('controls')) {
+        v.style.setProperty('opacity', '1', 'important');
+        v.style.setProperty('visibility', 'visible', 'important');
+        v.style.setProperty('transition', 'none', 'important');
+      }
+    } catch (e) {}
+  });
 }"""
 
 # Analytics, ads and chat trackers: they never change how the page looks, but keep the network
@@ -215,20 +226,21 @@ REWRITE_JS = """(map) => {
     return out.join(', ');
   };
 
-  // Videos: a site's own script often starts its background videos (Wix, sliders). The copy
-  // has no scripts, so a video without player controls plays by itself (muted, looping, as
-  // background videos do); one that was playing is also made visible, and a video whose
-  // address was set by script gets it as an attribute
+  // Videos: a site's own script often starts its background videos (Wix, sliders), and hides
+  // them (showing a still picture) while they are paused, e.g. when scrolled out of view. The
+  // copy has no scripts, so a video without player controls always plays by itself (muted,
+  // looping, as background videos do) and is always shown; a video whose address was set by
+  // script gets it as an attribute
   document.querySelectorAll('video').forEach(v => {
-    const playing = !v.paused && v.readyState >= 2;
     if (!v.getAttribute('src') && !v.querySelector('source[src]') && /^https?:/i.test(v.currentSrc || '')) {
       v.setAttribute('src', v.currentSrc);
     }
     if (!v.hasAttribute('controls')) {
       ['autoplay', 'muted', 'loop', 'playsinline'].forEach(a => v.setAttribute(a, ''));
       v.setAttribute('preload', 'auto');
+      v.style.setProperty('opacity', '1', 'important');
+      v.style.setProperty('visibility', 'visible', 'important');
     }
-    if (playing) { v.style.opacity = '1'; v.style.visibility = 'visible'; }
   });
 
   const bare = h => h.replace(/^www[.]/, '');
@@ -312,11 +324,33 @@ BLOCKS_JS = r"""() => {
 }"""
 
 
-# The page's videos that can be seen: where they play from and whether they are playing
-VIDEOS_JS = """() => [...document.querySelectorAll('video')].filter(v => {
-  const r = v.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && getComputedStyle(v).display !== 'none';
-}).map(v => ({ src: (v.currentSrc || v.getAttribute('src') || '').slice(0, 200), playing: !v.paused && v.readyState >= 2 }))"""
+# The page's videos that can be seen: where they play from and whether they are playing AND
+# can be seen (not see-through, not hidden, not covered by a picture on top), so a video that
+# plays behind a still picture counts as not playing
+VIDEOS_JS = """async () => {
+  const out = [];
+  for (const v of document.querySelectorAll('video')) {
+    const r0 = v.getBoundingClientRect();
+    if (!(r0.width > 0 && r0.height > 0) || getComputedStyle(v).display === 'none') continue;
+    let shown = true;
+    for (let el = v; el && el.nodeType === 1; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (parseFloat(cs.opacity) < 0.05 || cs.visibility === 'hidden') { shown = false; break; }
+    }
+    if (shown) {
+      v.scrollIntoView({ block: 'center' });
+      await new Promise(res => setTimeout(res, 150));
+      const r = v.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, Math.max(0, r.top) + Math.min(r.height, innerHeight) / 2);
+      shown = !!top && (top === v || v.contains(top) || top.contains(v));
+    }
+    out.push({ src: (v.currentSrc || v.getAttribute('src') || '').slice(0, 200),
+               playing: !v.paused && v.readyState >= 2 && shown });
+  }
+  window.scrollTo(0, 0);
+  await new Promise(res => setTimeout(res, 200));
+  return out;
+}"""
 
 
 class CaptureError(Exception):
