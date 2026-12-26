@@ -13,6 +13,8 @@ require 'nokogiri'
 #   CustomDesign.remove!(theme)                         # back to Tellora designs
 #   CustomDesign.chrome(theme)                          # { head:, header:, footer: } for the other pages, or nil
 #   CustomDesign.read_style(dir, 'index.html')          # colours and fonts of a design
+#   CustomDesign.edit_text!(store, theme, 'replace Jerusalem with Hyderabad')
+#                                                       # text change typed in the builder chat, or nil
 #
 # Every page of the store looks like the uploaded design, not only the home page: at upload the
 # design's header (with any bar above it) and footer are kept, with its fonts and its CSS put
@@ -49,6 +51,9 @@ class CustomDesign
   ].freeze
 
   URL_ATTRIBUTES = %w[src href poster data-src data-background data-bg].freeze
+  UNDO_DIR = '__tellora_undo'   # earlier versions of the page, for "undo" in the builder chat
+  UNDO_KEEP = 20
+  TEXT_ATTRIBUTES = %w[alt title aria-label placeholder value content data-title].freeze
   SRCSET_ATTRIBUTES = %w[srcset data-srcset].freeze
 
   class Invalid < StandardError; end
@@ -184,7 +189,45 @@ class CustomDesign
 
       root = ROOT.join(Apartment::Tenant.current, version).to_s
       full = File.expand_path(path.to_s, root)
-      full.start_with?("#{root}/") && File.file?(full) && File.basename(full) != HOME_FILE ? full : nil
+      return nil unless full.start_with?("#{root}/") && File.file?(full) && File.basename(full) != HOME_FILE
+      return nil if full.start_with?("#{root}/#{UNDO_DIR}/") # earlier versions of the page are not served
+
+      full
+    end
+
+    # ---- text changes typed in the builder chat --------------------------------------
+    #
+    # For a store showing an uploaded or copied design. No AI: the words are found and changed
+    # everywhere on the saved page (every screen size's version of a copied site), and in the
+    # header and footer the other pages show. Each change can be taken back.
+    #
+    #   replace 02-538-0630 with +91 98480 12345      (also: change X to Y; quotes allowed)
+    #   remove Kosher certificate                    (also: delete X)
+    #   undo
+    #
+    # Returns { changed: true/false, reply: "..." }, or nil when the message is not one of these.
+    def edit_text!(store, theme, message)
+      design = self.for(theme)
+      command = text_command(message.to_s)
+      return nil unless design && command
+
+      dir = ROOT.join(Apartment::Tenant.current, design['version'])
+      return undo_text!(store, dir) if command[:kind] == :undo
+
+      files = [HOME_FILE, HEADER_FILE, FOOTER_FILE].map { |name| dir.join(name) }.select(&:file?)
+      results = files.to_h do |file|
+        [file, change_text(File.read(file, encoding: 'UTF-8'), command, fragment: File.basename(file) != HOME_FILE)]
+      end
+      count = results.values.sum(&:last)
+      if count.zero?
+        return { changed: false, reply: "I could not find \"#{command[:from]}\" on your page. Type it exactly as it is shown." }
+      end
+
+      keep_for_undo(dir, files)
+      results.each { |file, (html, found)| File.write(file, html) if found.positive? }
+      store.touch
+      what = command[:kind] == :remove ? "Removed \"#{command[:from]}\"" : "Changed \"#{command[:from]}\" to \"#{command[:to]}\""
+      { changed: true, reply: "#{what} (#{count} #{count == 1 ? 'place' : 'places'}). Type \"undo\" to take it back." }
     end
 
     def content_type(path)
@@ -196,6 +239,96 @@ class CustomDesign
     end
 
     private
+
+    QUOTE = %q{["“”'‘’]}
+    REPLACE_COMMAND = /\A\s*(?:please\s+)?(?:replace|change)\s+#{QUOTE}?(.+?)#{QUOTE}?\s+(?:with|to|by|into)\s+#{QUOTE}?(.*?)#{QUOTE}?\s*[.!]?\s*\z/im
+    REMOVE_COMMAND = /\A\s*(?:please\s+)?(?:remove|delete)\s+(?:the\s+(?:text|words?)\s+)?#{QUOTE}?(.+?)#{QUOTE}?\s*[.!]?\s*\z/im
+
+    def text_command(message)
+      return { kind: :undo } if message.strip.match?(/\Aundo(\s+(it|that|the\s+last\s+change))?\s*[.!]?\z/i)
+
+      if (m = message.match(REPLACE_COMMAND))
+        from, to = m[1].strip, m[2].strip
+        return { kind: :replace, from: from, to: to } if from.length >= 2 && from != to
+      elsif (m = message.match(REMOVE_COMMAND))
+        from = m[1].strip
+        return { kind: :remove, from: from } if from.length >= 2
+      end
+      nil
+    end
+
+    # The page with the words changed: in the text people read and in the text parts of tags
+    # (alt, title, placeholder; and tel:/mailto: links, so a new phone number is also called).
+    # A removed button or link (its whole text is the words) goes completely.
+    # fragment: a part of a page (the saved header or footer), kept a part.
+    # Returns [html, places changed]
+    def change_text(html, command, fragment: false)
+      doc = fragment ? Nokogiri::HTML5.fragment(html) : Nokogiri::HTML5(html)
+      elements = -> { fragment ? doc.css('*') : doc.css('body *') }
+      from = command[:from]
+      to = command[:kind] == :remove ? '' : command[:to]
+      pattern = Regexp.new(Regexp.escape(from), Regexp::IGNORECASE)
+      count = 0
+
+      if command[:kind] == :remove
+        whole = elements.call.select do |el|
+          el.text.squish.casecmp?(from) && !el.parent&.text.to_s.squish.casecmp?(from) && el.name != 'body'
+        end
+        whole.each(&:remove)
+        count += whole.size
+      end
+
+      doc.xpath(fragment ? './/text()' : '//body//text()').each do |node|
+        next if %w[script style].include?(node.parent&.name)
+
+        text = node.content
+        found = text.scan(pattern).size
+        next if found.zero?
+
+        node.content = text.gsub(pattern, to)
+        count += found
+      end
+      elements.call.each do |el|
+        TEXT_ATTRIBUTES.each do |attr|
+          next unless el[attr]&.match?(pattern)
+
+          el[attr] = el[attr].gsub(pattern, to)
+          count += 1
+        end
+        if el['href'].to_s.match?(/\A(tel|mailto):/i) && el['href'].match?(link_pattern(from))
+          el['href'] = el['href'].sub(link_pattern(from), link_value(to, el['href']))
+        end
+      end
+      [count.positive? ? doc.to_html : html, count]
+    end
+
+    # A phone number in a tel: link is written without spaces or dashes
+    def link_pattern(from)
+      digits = from.gsub(/[^\d+@.\w]/, '')
+      Regexp.new(Regexp.escape(digits.presence || from), Regexp::IGNORECASE)
+    end
+
+    def link_value(to, href)
+      href.start_with?('tel:') ? to.gsub(/[^\d+]/, '') : to
+    end
+
+    def keep_for_undo(dir, files)
+      stamp = dir.join(UNDO_DIR, Time.current.strftime('%Y%m%d%H%M%S%L'))
+      FileUtils.mkdir_p(stamp)
+      files.each { |file| FileUtils.cp(file, stamp.join(File.basename(file))) }
+      old = Dir.glob(dir.join(UNDO_DIR, '*')).sort
+      old.first([old.size - UNDO_KEEP, 0].max).each { |path| FileUtils.rm_rf(path) }
+    end
+
+    def undo_text!(store, dir)
+      last = Dir.glob(dir.join(UNDO_DIR, '*')).max
+      return { changed: false, reply: 'There is no text change to take back.' } unless last
+
+      Dir.glob(File.join(last, '*')).each { |file| FileUtils.cp(file, dir.join(File.basename(file))) }
+      FileUtils.rm_rf(last)
+      store.touch
+      { changed: true, reply: 'Done. The last text change is taken back.' }
+    end
 
     # ---- the design's colours and fonts on the store's other pages ------------------
 

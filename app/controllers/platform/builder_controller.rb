@@ -108,6 +108,13 @@ module Platform
     def refine
       feedback = params[:feedback].to_s.strip
       return render(json: { error: 'Describe the change you want.' }, status: :unprocessable_entity) if feedback.length < 3
+
+      # An uploaded or copied design: "replace X with Y", "remove X", "undo" change its words
+      # right away (CustomDesign.edit_text!)
+      if (text_edit = custom_text_edit(feedback))
+        return render json: { applied: text_edit[:changed], message: text_edit[:reply] }
+      end
+
       clear_lost_change
       return render(json: { error: 'A change is already in progress. Please wait for it to finish.' }, status: :conflict) if @build.pending_theme_api_id.present?
 
@@ -300,6 +307,16 @@ module Platform
         use_real_llm: true
       )
       result['theme_id'].presence or raise 'The design service did not return a theme id'
+    end
+
+    # A text change on a store showing an uploaded or copied design, or nil (not such a store,
+    # or not a text change)
+    def custom_text_edit(feedback)
+      store = Spree::Store.find(@build.store_id)
+      theme = store.themes.find_by(default: true)
+      return nil unless theme && CustomDesign.for(theme)
+
+      CustomDesign.edit_text!(store, theme, feedback[0, 500])
     end
 
     # Asks the page editor about the request (stores with a style family only).
