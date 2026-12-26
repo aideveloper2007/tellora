@@ -54,7 +54,11 @@ from app.services.web_guard import UnsafeAddress, check_url, is_public_url
 
 logger = logging.getLogger(__name__)
 
-WIDTHS = [1440, 1280, 768, 390]
+WIDTHS = [1440, 1280, 768, 390]            # screen widths the pixel check compares
+# Screen widths the copy keeps an arrangement for, when the site arranges itself with scripts
+# per width (Wix): the common computer, laptop, tablet and phone widths, so every screen gets
+# the arrangement made for a width close to its own (not a 1440px one stretched or cut short)
+VARIANT_WIDTHS = [2560, 1920, 1680, 1536, 1440, 1366, 1280, 1024, 768, 390]
 PHONE_WIDTH = 390              # opened as a real phone (iPhone): sites such as Wix show phones a separate mobile site
 PHONE_HEIGHT = 844
 MOBILE_USER_AGENT = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
@@ -240,6 +244,26 @@ REWRITE_JS = """(map) => {
       v.setAttribute('preload', 'auto');
       v.style.setProperty('opacity', '1', 'important');
       v.style.setProperty('visibility', 'visible', 'important');
+      // A still picture laid over the video (Wix's "bgVideoposter"), which the site's script
+      // hides once the video plays: hidden in the copy too, and kept as the video's poster so
+      // the picture still shows while the video loads
+      const vr = v.getBoundingClientRect();
+      const area = vr.width * vr.height;
+      const covers = el => {
+        const r = el.getBoundingClientRect();
+        const w = Math.min(r.right, vr.right) - Math.max(r.left, vr.left);
+        const h = Math.min(r.bottom, vr.bottom) - Math.max(r.top, vr.top);
+        return area > 0 && w > 0 && h > 0 && w * h >= 0.8 * area;
+      };
+      for (let s = v.nextElementSibling; s; s = s.nextElementSibling) {
+        const pic = s.tagName === 'IMG' ? s : s.querySelector('img');
+        const background = getComputedStyle(s).backgroundImage !== 'none';
+        if (!(pic || background) || !covers(s)) continue;
+        if (pic && !v.getAttribute('poster') && /^https?:/i.test(pic.currentSrc || pic.src || '')) {
+          v.setAttribute('poster', pic.currentSrc || pic.src);
+        }
+        s.style.setProperty('opacity', '0', 'important');
+      }
     }
   });
 
@@ -332,16 +356,22 @@ VIDEOS_JS = """async () => {
   for (const v of document.querySelectorAll('video')) {
     const r0 = v.getBoundingClientRect();
     if (!(r0.width > 0 && r0.height > 0) || getComputedStyle(v).display === 'none') continue;
-    let shown = true;
-    for (let el = v; el && el.nodeType === 1; el = el.parentElement) {
-      const cs = getComputedStyle(el);
-      if (parseFloat(cs.opacity) < 0.05 || cs.visibility === 'hidden') { shown = false; break; }
-    }
+    // seen: not see-through or hidden, itself or any parent
+    const seen = el => {
+      for (; el && el.nodeType === 1; el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        if (parseFloat(cs.opacity) < 0.05 || cs.visibility === 'hidden') return false;
+      }
+      return true;
+    };
+    let shown = seen(v);
     if (shown) {
       v.scrollIntoView({ block: 'center' });
       await new Promise(res => setTimeout(res, 150));
       const r = v.getBoundingClientRect();
-      const top = document.elementFromPoint(r.left + r.width / 2, Math.max(0, r.top) + Math.min(r.height, innerHeight) / 2);
+      // the first thing that can be seen at the video's middle must be the video
+      const stack = document.elementsFromPoint(r.left + r.width / 2, Math.max(0, r.top) + Math.min(r.height, innerHeight) / 2);
+      const top = stack.find(el => seen(el));
       shown = !!top && (top === v || v.contains(top) || top.contains(v));
     }
     out.push({ src: (v.currentSrc || v.getAttribute('src') || '').slice(0, 200),
@@ -587,7 +617,8 @@ def _capture_in(context, url: str, files: Files, phone: bool = False) -> dict:
 
     _settle(page)
     if not phone:
-        for width in [w for w in WIDTHS[1:] if w != PHONE_WIDTH]:  # images used at the other screen sizes
+        # images used at the other screen sizes
+        for width in [w for w in VARIANT_WIDTHS if w not in (WIDTHS[0], PHONE_WIDTH)]:
             page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
             _settle(page)
         page.set_viewport_size({"width": WIDTHS[0], "height": VIEW_HEIGHT})
@@ -1278,6 +1309,13 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                         variants[name][width] = _rewrite_page(browser, live, mapping, width=width)
                     except Exception as e:
                         logger.warning(f"{live} at {width}px: {e}")
+                # a site arranged by scripts per width: also the other common screen widths
+                if len(variants[name]) > 1 and _needs_variants(variants[name]):
+                    for width in [w for w in VARIANT_WIDTHS if w not in variants[name]]:
+                        try:
+                            variants[name][width] = _rewrite_page(browser, live, mapping, width=width)
+                        except Exception as e:
+                            logger.warning(f"{live} at {width}px: {e}")
                 if WIDTHS[0] not in variants[name]:
                     variants[name][WIDTHS[0]] = _rewrite_page(browser, live, mapping)
 
