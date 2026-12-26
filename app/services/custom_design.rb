@@ -203,6 +203,7 @@ class CustomDesign
     #
     #   replace 02-538-0630 with +91 98480 12345      (also: change X to Y; quotes allowed)
     #   remove Kosher certificate                    (also: delete X)
+    #   remove flags                                 (the language switch: its flags and languages)
     #   undo
     #
     # Returns { changed: true/false, reply: "..." }, or nil when the message is not one of these.
@@ -220,13 +221,20 @@ class CustomDesign
       end
       count = results.values.sum(&:last)
       if count.zero?
+        return { changed: false, reply: 'I could not find a language switch or flags on your page.' } if command[:kind] == :languages
+
         return { changed: false, reply: "I could not find \"#{command[:from]}\" on your page. Type it exactly as it is shown." }
       end
 
       keep_for_undo(dir, files)
       results.each { |file, (html, found)| File.write(file, html) if found.positive? }
       store.touch
-      what = command[:kind] == :remove ? "Removed \"#{command[:from]}\"" : "Changed \"#{command[:from]}\" to \"#{command[:to]}\""
+      what =
+        case command[:kind]
+        when :languages then 'Removed the language switch and its flags'
+        when :remove then "Removed \"#{command[:from]}\""
+        else "Changed \"#{command[:from]}\" to \"#{command[:to]}\""
+        end
       { changed: true, reply: "#{what} (#{count} #{count == 1 ? 'place' : 'places'}). Type \"undo\" to take it back." }
     end
 
@@ -244,8 +252,16 @@ class CustomDesign
     REPLACE_COMMAND = /\A\s*(?:please\s+)?(?:replace|change)\s+#{QUOTE}?(.+?)#{QUOTE}?\s+(?:with|to|by|into)\s+#{QUOTE}?(.*?)#{QUOTE}?\s*[.!]?\s*\z/im
     REMOVE_COMMAND = /\A\s*(?:please\s+)?(?:remove|delete)\s+(?:the\s+(?:text|words?)\s+)?#{QUOTE}?(.+?)#{QUOTE}?\s*[.!]?\s*\z/im
 
+    LANGUAGES_COMMAND = /\A\s*(?:please\s+)?(?:remove|delete|hide)\s+(?:the\s+|all\s+)?(?:country\s+|language\s+)?
+                          (?:flags?|language\s+(?:switch|switcher|menu|selector|picker|buttons?)|languages?)
+                          (?:\s+(?:from|in|on)\s+(?:the\s+)?(?:header|top|page|menu))?\s*[.!]?\s*\z/ix
+    # what a language switch is called in sites' code (Wix, WordPress WPML / Weglot / GTranslate, Shopify)
+    LANGUAGE_NAME = /language|lang-?(?:menu|switch|select|picker)|locali[sz]ation|weglot|wpml|gtranslate|translat/i
+    FLAG_NAME = %r{flag|/flags?/|countr(?:y|ies)}i
+
     def text_command(message)
       return { kind: :undo } if message.strip.match?(/\Aundo(\s+(it|that|the\s+last\s+change))?\s*[.!]?\z/i)
+      return { kind: :languages } if message.match?(LANGUAGES_COMMAND)
 
       if (m = message.match(REPLACE_COMMAND))
         from, to = m[1].strip, m[2].strip
@@ -265,6 +281,8 @@ class CustomDesign
     def change_text(html, command, fragment: false)
       doc = fragment ? Nokogiri::HTML5.fragment(html) : Nokogiri::HTML5(html)
       elements = -> { fragment ? doc.css('*') : doc.css('body *') }
+      return remove_languages(doc, elements, html) if command[:kind] == :languages
+
       from = command[:from]
       to = command[:kind] == :remove ? '' : command[:to]
       pattern = Regexp.new(Regexp.escape(from), Regexp::IGNORECASE)
@@ -278,6 +296,7 @@ class CustomDesign
         count += whole.size
       end
 
+      emptied = []
       doc.xpath(fragment ? './/text()' : '//body//text()').each do |node|
         next if %w[script style].include?(node.parent&.name)
 
@@ -287,7 +306,10 @@ class CustomDesign
 
         node.content = text.gsub(pattern, to)
         count += found
+        emptied << node.parent if command[:kind] == :remove && node.parent
       end
+      # "remove powered by": a small block left with no words at all (only its logo or icon) goes too
+      emptied.uniq.each { |el| remove_empty_block(el) }
       elements.call.each do |el|
         TEXT_ATTRIBUTES.each do |attr|
           next unless el[attr]&.match?(pattern)
@@ -300,6 +322,43 @@ class CustomDesign
         end
       end
       [count.positive? ? doc.to_html : html, count]
+    end
+
+    # The language switch: blocks named as one (outermost only, small ones), then any flag
+    # picture left, with the small block around it when that block has no words left.
+    # Returns [html, places changed]
+    def remove_languages(doc, elements, html)
+      named = elements.call.select do |el|
+        "#{el['class']} #{el['id']} #{el['data-testid']} #{el['aria-label']} #{el['data-hook']}".match?(LANGUAGE_NAME) &&
+          el.css('*').size <= 80
+      end
+      named = named.reject { |el| named.any? { |other| !other.equal?(el) && el.ancestors.include?(other) } }
+      named.each(&:remove)
+      flags = elements.call.select do |el|
+        %w[img svg].include?(el.name) &&
+          "#{el['src']} #{el['data-src']} #{el['alt']} #{el['class']} #{el['title']} #{el['aria-label']}".match?(FLAG_NAME)
+      end
+      flags.each do |flag|
+        parent = flag.parent
+        flag.remove
+        remove_empty_block(parent) if parent
+      end
+      count = named.size + flags.size
+      [count.positive? ? doc.to_html : html, count]
+    end
+
+    # The largest block around el that has no words left and is small (a credit line with a
+    # logo, an icon with its label): removed. A big block or one with words stays.
+    def remove_empty_block(el)
+      target = nil
+      node = el
+      while node.respond_to?(:element?) && node.element? && !%w[body html].include?(node.name)
+        break unless node.text.squish.empty? && node.css('*').size <= 12
+
+        target = node
+        node = node.parent
+      end
+      target&.remove
     end
 
     # A phone number in a tel: link is written without spaces or dashes
