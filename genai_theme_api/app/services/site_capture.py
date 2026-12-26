@@ -106,16 +106,37 @@ FREEZE_JS = """() => {
       if (endless) { a.pause(); a.currentTime = 0; } else if (a.playState !== 'finished') { a.finish(); }
     } catch (e) {}
   });
-  // videos at their first frame on both pages, shown as they are while playing (a site's script
-  // may hide a paused background video behind a still picture)
+  // Background videos: compared by their still picture on both pages. A video's frame depends
+  // on the moment, and a site's script shows its still picture (Wix's poster) over a paused
+  // video while the copy shows the video; so for the comparison the video is hidden and the
+  // picture laid over it (or the video's own poster frame) is shown, on the live page and the
+  // copy alike.
   document.querySelectorAll('video').forEach(v => {
     try {
       v.pause(); v.currentTime = 0;
-      if (!v.hasAttribute('controls')) {
+      if (v.hasAttribute('controls')) return;
+      const vr = v.getBoundingClientRect();
+      const area = vr.width * vr.height;
+      let picture = false;
+      for (let s = v.nextElementSibling; s; s = s.nextElementSibling) {
+        const r = s.getBoundingClientRect();
+        const w = Math.min(r.right, vr.right) - Math.max(r.left, vr.left);
+        const h = Math.min(r.bottom, vr.bottom) - Math.max(r.top, vr.top);
+        const hasPicture = s.tagName === 'IMG' || s.querySelector('img') || getComputedStyle(s).backgroundImage !== 'none';
+        if (area > 0 && w > 0 && h > 0 && w * h >= 0.8 * area && hasPicture) {
+          s.style.setProperty('opacity', '1', 'important');
+          s.style.setProperty('visibility', 'visible', 'important');
+          s.style.setProperty('transition', 'none', 'important');
+          picture = true;
+        }
+      }
+      if (picture) {
+        v.style.setProperty('opacity', '0', 'important');
+      } else {
         v.style.setProperty('opacity', '1', 'important');
         v.style.setProperty('visibility', 'visible', 'important');
-        v.style.setProperty('transition', 'none', 'important');
       }
+      v.style.setProperty('transition', 'none', 'important');
     } catch (e) {}
   });
 }"""
