@@ -1206,6 +1206,37 @@ def _point_at(folder: str, url: str, rel: str) -> bool:
     return changed
 
 
+def _better_copy(browser, folder: str, live_url: str, single: str, per_width: str) -> tuple:
+    """The one copy and the one-copy-per-width version of a page, each compared with the live
+    page at every checked width: (the html with the higher average match, "one" | "per width")."""
+    names = {"one": "__tl_one.html", "per width": "__tl_per_width.html"}
+    for kind, html in (("one", single), ("per width", per_width)):
+        with open(os.path.join(folder, names[kind]), "w", encoding="utf-8") as fh:
+            fh.write(html)
+    server = _serve(folder)
+    port = server.server_address[1]
+    scores = {"one": 0.0, "per width": 0.0}
+    try:
+        for width in WIDTHS:
+            live = _shot(browser, live_url, width)
+            for kind in scores:
+                copy = _shot(browser, f"http://127.0.0.1:{port}/{names[kind]}", width, port=port)
+                scores[kind] += _compare(live["image"], copy["image"])["match"]
+    except Exception as e:
+        logger.warning(f"comparing one copy and per width for {live_url}: {e}")
+    finally:
+        server.shutdown()
+        for name in names.values():
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
+    kept = "per width" if scores["per width"] > scores["one"] else "one"
+    logger.info(f"{live_url}: one copy {round(scores['one'] / len(WIDTHS), 2)}%, "
+                f"per width {round(scores['per width'] / len(WIDTHS), 2)}% -> kept {kept}")
+    return (per_width if kept == "per width" else single), kept
+
+
 def _check_one(browser, port, live_url, file_name, width, live_shot, save):
     copy_shot = _shot(browser, f"http://127.0.0.1:{port}/{file_name}", width, port=port)
     result = _compare(live_shot["image"], copy_shot["image"], save=save)
@@ -1418,7 +1449,13 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
             for name, by_width in variants.items():
                 checked = {w: v for w, v in by_width.items() if w in WIDTHS}
                 multi = len(checked) > 1 and _needs_variants(checked, fingerprints.get(name))
-                pages[name] = _combine_variants(by_width, folder) if multi else by_width[WIDTHS[0]]
+                single = by_width[WIDTHS[0]]
+                pages[name] = _combine_variants(by_width, folder) if multi else single
+                if multi and pixel_check:
+                    # never worse than one copy: both are checked against the live page, the
+                    # better one is kept
+                    pages[name], kept = _better_copy(browser, folder, targets[name], single, pages[name])
+                    multi = kept == "per width"
                 logger.info(f"{name}: {'one copy per width' if multi else 'one copy'} ({sorted(by_width)})")
                 with open(os.path.join(folder, names[name]), "w", encoding="utf-8") as fh:
                     fh.write(pages[name])
