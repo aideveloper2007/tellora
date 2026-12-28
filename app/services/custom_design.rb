@@ -248,6 +248,8 @@ class CustomDesign
     #   an imported product   ->  /products/<its slug>
     #   cart, account, sign-in, search, contact, policies  ->  the store's own page
     #   anything else          ->  /products  (all products, never a 404)
+    #   a menu item with a sub-menu (copied by the copier)  ->  stays on the page: pointing at it,
+    #                          clicking or tapping it shows its sub-menu
     # Links to other sites, to the home page and to the design's own files stay as they are.
     # The old address is kept in data-tl-href, so running it again (after more products are
     # imported) points the links again from the old addresses.
@@ -270,9 +272,13 @@ class CustomDesign
         html = File.read(file, encoding: 'UTF-8')
         doc = fragment ? Nokogiri::HTML5.fragment(html) : Nokogiri::HTML5(html)
         changed = 0
+        menus = menu_triggers(doc)
         doc.css('a[href], area[href]').each do |link|
           old = link['data-tl-href'] || link['href']
-          target = found.key?(old) ? found[old] : (found[old] = store_page(old, pages, design['version']))
+          target = if menus.include?(link['data-tl-t'].to_s) then MENU_HREF
+                   elsif found.key?(old) then found[old]
+                   else found[old] = store_page(old, pages, design['version'])
+                   end
           next if target.nil?
 
           link['data-tl-href'] ||= link['href']
@@ -303,6 +309,18 @@ class CustomDesign
     private
 
     # ---- links of a copied page: which store page an old address means ----------------
+
+    # A menu item with a sub-menu goes nowhere when clicked: its sub-menu shows instead
+    MENU_HREF = 'javascript:void(0)'
+
+    # The menu items the copier copied a sub-menu for (data-tl-t of the menu records in the page)
+    def menu_triggers(doc)
+      doc.css('script[data-tl-menus]').each_with_object(Set.new) do |script, ids|
+        JSON.parse(script.text).each_key { |id| ids << id.to_s }
+      rescue JSON::ParserError
+        next
+      end
+    end
 
     # Old addresses with a fixed meaning (Shopify, WooCommerce, Wix, Squarespace, Next.js shops)
     ACCOUNT_PAGES = {
