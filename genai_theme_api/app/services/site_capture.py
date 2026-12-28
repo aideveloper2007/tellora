@@ -680,22 +680,483 @@ FINGERPRINT_JS = r"""() => {
 }"""
 
 
-def _rewrite_page(browser, url: str, mapping: dict, width: int = None, fingerprints: dict = None) -> str:
+# ---- menus that open (sub-menus, the phone menu) ---------------------------------------
+#
+# A menu that opens on pointing or clicking is often built by the site's scripts only when it
+# opens (Next.js / React sites), and the copy has no scripts. So while copying, each menu of the
+# page's header is opened (pointed at on computers; clicked if that opens nothing; tapped on
+# phones, the phone menu (☰) included, and one level of menus inside an open menu), and what
+# opening it changed is kept: the attributes it changed (class, style, aria-expanded...) and
+# the parts it added (kept hidden in the page). A small script of the copy's own (MENU_RUNTIME,
+# not the site's) makes the same changes when a visitor points at, clicks or taps the menu.
+# Menus that open by CSS alone need nothing: the copy keeps the site's CSS.
+#
+# The page must be exactly as it was after the menus are closed again; if it is not, it is
+# loaded again and copied without them.
+
+MENU_WAIT = 450        # ms for a menu to open or close
+MENU_TIME = 45         # seconds for the menus of one screen width
+MENU_NARROW = [768, PHONE_WIDTH]  # also opened on the computer copy's page at these widths (one copy for all screens)
+
+EXPLORE_JS = r"""() => {
+  if (window.__tl) return true;
+  const MOVING = /slide|carousel|swiper|slick|splide|flickity|glide|marquee|ticker|countdown|timer|rotat|scroller/i;
+  const SKIP = /search|cart|bag\b|basket|checkout|account|log-?in|sign.?in|sign.?up|register|wish|favou?rite|close|dismiss|currency|country|region|language|locale|\blang\b|newsletter|subscribe|cookie|consent|chat|whatsapp|instagram|facebook|twitter|tiktok|youtube|pinterest|linkedin|share|play|pause|mute|video|slide|next|prev|arrow|scroll|dot|pagination/i;
+  const MENU = /menu|nav|burger|hamburger|toggle|drawer|dropdown|more|categor|shop|collection|product|expand|submenu|sub-menu|accordion|disclosure/i;
+  const CLOSE = /close|dismiss|\u00d7|\u2715|\u2716|\u2573/i;
+  const STORE = '[data-tl-menu-store]';
+  let counter = 0, prefix = 'm';
+  const byT = id => [...document.querySelectorAll('[data-tl-t="' + id + '"]')].find(el => !el.closest(STORE)) || null;
+  const tag = (el, name) => { if (!el.hasAttribute(name)) el.setAttribute(name, prefix + '-' + (++counter)); return el.getAttribute(name); };
+  const named = el => [el.getAttribute('aria-label'), typeof el.className === 'string' ? el.className : '', el.id,
+                       el.getAttribute('href'), (el.textContent || '').trim().slice(0, 40)].join(' ');
+  const inMoving = el => { for (let e = el; e && e !== document.body; e = e.parentElement) {
+    const n = e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + (e.id || '');
+    if (MOVING.test(n)) return true; } return false; };
+  // seen by the visitor: has a size, is not hidden or see-through, is on the screen and not covered
+  const seen = el => {
+    if (!el.isConnected || el.closest(STORE)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) return false;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1);
+    const hit = document.elementFromPoint(x, y);
+    return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
+  };
+  const ITEMS = 'a,button,li,img,input,summary,[role=menuitem],[role=button],h2,h3,h4,p';
+  const visible = () => new Set([...document.body.querySelectorAll(ITEMS)].filter(seen));
+  let before = null, observer = null, changes = null, addedNodes = null;
+  const open = {};   // id -> { trigger, nodes, attrs: [[el, attr, old]], panels }
+  const store = () => {
+    let s = document.querySelector(STORE);
+    if (!s) { s = document.createElement('div'); s.setAttribute('data-tl-menu-store', ''); s.setAttribute('hidden', '');
+              s.setAttribute('style', 'display:none!important'); document.body.appendChild(s); }
+    return s;
+  };
+  // links and buttons are not followed while menus are opened
+  window.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a && !/^(#|javascript:)/i.test(a.getAttribute('href') || '')) e.preventDefault();
+  }, true);
+  document.addEventListener('submit', e => e.preventDefault(), true);
+
+  window.__tl = {
+    prefix(p) { prefix = p; return true; },
+    // menu buttons and links: in the page's header / menu bar, or inside an open menu (within)
+    candidates(within) {
+      const roots = within ? [...(open[within].nodes), ...open[within].panels].filter(n => n.isConnected) : [document.body];
+      const sel = 'a[href],button,[role=button],[aria-haspopup],[aria-expanded],summary,[role=menuitem]';
+      const found = [];
+      roots.forEach(root => root.querySelectorAll && [root, ...root.querySelectorAll(sel)].forEach(el => {
+        if (!el.matches(sel) || found.includes(el) || el.closest(STORE)) return;
+        if (!within && !(el.closest('header,nav,[role=navigation],[role=banner],[role=menubar]') || el.getBoundingClientRect().top < 220)) return;
+        if (!seen(el) || inMoving(el)) return;
+        const name = named(el);
+        const popup = el.hasAttribute('aria-haspopup') || el.hasAttribute('aria-expanded') || el.tagName === 'SUMMARY' || el.hasAttribute('aria-controls');
+        if (CLOSE.test(name) || (SKIP.test(name) && !popup && !MENU.test(el.getAttribute('aria-label') || ''))) return;
+        const href = el.getAttribute('href');
+        const clickable = el.tagName !== 'A' || !href || /^(#|javascript:)/i.test(href);
+        const kind = popup || (clickable && (MENU.test(name) || !(el.textContent || '').trim())) || (clickable && el.tagName === 'BUTTON') ? 'click' : 'link';
+        found.push(el);
+        el.__tlKind = kind;
+      }));
+      return found.slice(0, within ? 14 : 30).map(el => ({ id: tag(el, 'data-tl-t'), kind: el.__tlKind,
+                                                         label: (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30) }));
+    },
+    point(id) {
+      const el = byT(id);
+      if (!el || !el.isConnected) return null;
+      let r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight) { el.scrollIntoView({ block: 'center' }); r = el.getBoundingClientRect(); }
+      if (!seen(el)) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    },
+    start() {
+      before = visible();
+      changes = new Map(); addedNodes = [];
+      observer = new MutationObserver(list => list.forEach(m => {
+        if (m.type === 'attributes') {
+          const el = m.target;
+          if (!changes.has(el)) changes.set(el, new Map());
+          if (!changes.get(el).has(m.attributeName)) changes.get(el).set(m.attributeName, m.oldValue);
+        } else m.addedNodes.forEach(n => { if (n.nodeType === 1) addedNodes.push(n); });
+      }));
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true,
+        attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'aria-hidden', 'data-state', 'data-open',
+                          'data-expanded', 'data-active', 'data-visible', 'inert'] });
+      return true;
+    },
+    // what opening the menu changed: { opened, css } or the menu's record
+    finish(id, how, within) {
+      observer.disconnect();
+      const trigger = byT(id);
+      const after = visible();
+      const fresh = [...after].filter(e => !before.has(e) && !inMoving(e));
+      const freshItems = fresh.filter(e => /^(A|BUTTON|LI|INPUT|SUMMARY)$/.test(e.tagName) || e.getAttribute('role') === 'menuitem');
+      if (!trigger || freshItems.length < 2) return { opened: false };
+      const added = addedNodes.filter(n => n.isConnected && !n.closest(STORE) && !addedNodes.some(o => o !== n && o.isConnected && o.contains(n)));
+      const related = el => el === trigger || el.contains(trigger) || fresh.some(f => el.contains(f)) || fresh.includes(el);
+      const attrs = [];
+      changes.forEach((map, el) => {
+        if (!el.isConnected || el === document.body || el === document.documentElement || el.closest(STORE)) return;
+        if (added.some(n => n.contains(el)) || inMoving(el) || !related(el)) return;
+        map.forEach((old, attr) => { if (old !== el.getAttribute(attr)) attrs.push([el, attr, old]); });
+      });
+      if (!attrs.length && !added.length) return { opened: true, css: true };
+      const panels = fresh.filter(e => !added.some(n => n.contains(e)) && !fresh.some(o => o !== e && o.contains(e))).slice(0, 20);
+      open[id] = { trigger, nodes: added, attrs, panels, within };
+      return {
+        opened: true, css: false, id, how, within: within || null,
+        attrs: attrs.map(([el, attr, old]) => ({ e: tag(el, 'data-tl-e'), a: attr, old, now: el.getAttribute(attr) })),
+        added: added.map(n => {
+          const parent = n.parentNode;
+          let next = n.nextElementSibling;
+          while (next && added.includes(next)) next = next.nextElementSibling;
+          return { k: tag(n, 'data-tl-k'), p: (parent === document.body || parent === document.documentElement) ? 'root' : tag(parent, 'data-tl-e'),
+                   b: next ? tag(next, 'data-tl-e') : null };
+        }),
+        panels: panels.map(el => tag(el, 'data-tl-e'))
+      };
+    },
+    isOpen(id) {
+      const o = open[id];
+      return !!o && (o.nodes.some(n => n.isConnected) || o.attrs.some(([el, attr, old]) => el.getAttribute(attr) !== old));
+    },
+    // the opened menu's new parts kept (hidden) in the page, to be put back when the copy opens it
+    save(id) {
+      const o = open[id];
+      if (!o) return false;
+      const s = store();
+      o.nodes.forEach(n => {
+        if (!n.isConnected) return;
+        const box = document.createElement('div');
+        box.setAttribute('data-tl-m', n.getAttribute('data-tl-k'));
+        box.appendChild(n.cloneNode(true));
+        s.querySelectorAll('[data-tl-m="' + n.getAttribute('data-tl-k') + '"]').forEach(old => old.remove());
+        s.appendChild(box);
+      });
+      return o.nodes.every(n => n.isConnected) || o.nodes.length === 0;
+    },
+    // put back as it was, when the site's own closing did not
+    revert(id) {
+      const o = open[id];
+      if (!o) return true;
+      o.attrs.forEach(([el, attr, old]) => { if (old === null) el.removeAttribute(attr); else el.setAttribute(attr, old); });
+      o.nodes.forEach(n => n.remove());
+      return true;
+    },
+    // the page's arrangement, to see that opening and closing the menus changed nothing
+    fingerprint() {
+      const els = [...document.body.querySelectorAll('*')].filter(e => !e.closest(STORE) && !inMoving(e)
+        && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|LINK|META)$/.test(e.tagName));
+      return { tags: els.length, styles: els.map(e => e.getAttribute('style') || '').filter(Boolean) };
+    }
+  };
+  return true;
+}"""
+
+MENU_RUNTIME = r"""(function () {
+  if (window.__tlMenus) return;
+  window.__tlMenus = true;
+  var STORE = '[data-tl-menu-store]';
+  var menus = {};
+  var state = {};
+  var timers = {};
+  var hover = window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches;
+  function find(attr, id) {
+    var all = document.querySelectorAll('[' + attr + '="' + id + '"]');
+    for (var i = 0; i < all.length; i++) if (!all[i].closest(STORE)) return all[i];
+    return null;
+  }
+  function inside(id, target) {
+    var s = state[id], t = find('data-tl-t', id);
+    if (!s || !target) return false;
+    if (t && t.contains(target)) return true;
+    for (var i = 0; i < s.nodes.length; i++) if (s.nodes[i].contains(target)) return true;
+    for (var j = 0; j < s.panels.length; j++) if (s.panels[j] && s.panels[j].contains(target)) return true;
+    for (var k in state) if (state[k] && menus[k].within === id && inside(k, target)) return true;
+    return false;
+  }
+  function openMenu(id) {
+    var m = menus[id], trigger = find('data-tl-t', id);
+    if (!m || state[id] || !trigger) return;
+    for (var k in state) if (state[k] && menus[k].within === m.within && k !== id) closeMenu(k);
+    var nodes = [];
+    m.attrs.forEach(function (c) {
+      var el = find('data-tl-e', c.e);
+      if (!el) return;
+      if (c.now === null) el.removeAttribute(c.a); else el.setAttribute(c.a, c.now);
+    });
+    m.added.forEach(function (g) {
+      var parent = g.p === 'root' ? (trigger.closest('.tl-w') || document.body) : find('data-tl-e', g.p);
+      var saved = document.querySelector(STORE + ' [data-tl-m="' + g.k + '"]');
+      if (!parent || !saved) return;
+      var before = g.b ? find('data-tl-e', g.b) : null;
+      if (before && before.parentNode !== parent) before = null;
+      Array.prototype.forEach.call(saved.childNodes, function (n) {
+        var copy = n.cloneNode(true);
+        parent.insertBefore(copy, before);
+        nodes.push(copy);
+      });
+    });
+    state[id] = { nodes: nodes, panels: m.panels.map(function (p) { return find('data-tl-e', p); }) };
+  }
+  function closeMenu(id) {
+    var m = menus[id];
+    if (!m || !state[id]) return;
+    for (var k in state) if (state[k] && menus[k].within === id) closeMenu(k);
+    state[id].nodes.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    m.attrs.forEach(function (c) {
+      var el = find('data-tl-e', c.e);
+      if (!el) return;
+      if (c.old === null) el.removeAttribute(c.a); else el.setAttribute(c.a, c.old);
+    });
+    state[id] = null;
+  }
+  function later(id) {
+    clearTimeout(timers[id]);
+    timers[id] = setTimeout(function () { closeMenu(id); }, 250);
+  }
+  function setUp() {
+    document.querySelectorAll('script[data-tl-menus]').forEach(function (s) {
+      try { var data = JSON.parse(s.textContent); for (var k in data) menus[k] = data[k]; } catch (e) {}
+    });
+    // a computer: menus that open when pointed at
+    document.addEventListener('mouseover', function (e) {
+      if (!hover) return;
+      var t = e.target.closest && e.target.closest('[data-tl-t]');
+      var id = t && !t.closest(STORE) && t.getAttribute('data-tl-t');
+      if (id && menus[id] && menus[id].how === 'hover') { clearTimeout(timers[id]); openMenu(id); }
+      for (var k in state) {
+        if (!state[k] || menus[k].how !== 'hover') continue;
+        if (inside(k, e.target)) clearTimeout(timers[k]); else later(k);
+      }
+    });
+    document.addEventListener('click', function (e) {
+      var t = e.target.closest && e.target.closest('[data-tl-t]');
+      var id = t && !t.closest(STORE) && t.getAttribute('data-tl-t');
+      var m = id && menus[id];
+      // clicked menus open and close with each click; a pointed-at menu opens with the first tap on a phone
+      if (m && (m.how === 'click' || !hover)) {
+        if (state[id]) {
+          if (m.how === 'click') { e.preventDefault(); closeMenu(id); }
+        } else {
+          e.preventDefault();
+          openMenu(id);
+        }
+        return;
+      }
+      for (var k in state) {
+        if (!state[k]) continue;
+        var close = e.target.closest && e.target.closest('button,[role=button],[aria-label]');
+        var name = close ? ((close.getAttribute('aria-label') || '') + ' ' + (close.className || '') + ' ' + (close.textContent || '')) : '';
+        if (!inside(k, e.target) || (close && !close.closest('[data-tl-t]') && /close|dismiss|\u00d7|\u2715|\u2716/i.test(name))) closeMenu(k);
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') for (var k in state) if (state[k]) closeMenu(k);
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setUp); else setUp();
+})();"""
+
+
+def _keeper(files):
+    """Keeps the files the page loads (images of a menu that only load when it opens)."""
+    def keep(response):
+        try:
+            kind = response.request.resource_type
+            if kind not in KEEP_TYPES or response.status != 200:
+                return
+            files.add(response.url, response.headers.get("content-type", ""), response.body())
+        except Exception:
+            pass
+    return keep
+
+
+def _same_arrangement(a: dict, b: dict) -> bool:
+    if not a or not b or a["tags"] != b["tags"]:
+        return False
+    longest = max(len(a["styles"]), len(b["styles"]), 1)
+    differing = sum(1 for x, y in zip(a["styles"], b["styles"]) if x != y) + abs(len(a["styles"]) - len(b["styles"]))
+    return differing / longest <= 0.01
+
+
+def _open_menus(page, width: int, phone: bool, deadline: float, known: dict) -> dict:
+    """Opens the menus of the page at the current width; returns {"records": {id: record},
+    "entries": [{id, label, how, css}], "failed": [labels]} (failed: marked as a menu but nothing opened).
+    known: menus already opened at another width of the same page (id -> entry), not opened again."""
+    view = page.viewport_size or {"width": width, "height": VIEW_HEIGHT}
+    rest = {"x": view["width"] / 2, "y": view["height"] - 4}
+    records, entries, failed = {}, [], []
+
+    def act(how, point):
+        if how == "hover":
+            page.mouse.move(point["x"], point["y"])
+        elif phone:
+            page.touchscreen.tap(point["x"], point["y"])
+        else:
+            page.mouse.click(point["x"], point["y"])
+        page.wait_for_timeout(MENU_WAIT)
+
+    def try_open(cand, within):
+        ways = ([] if phone else ["hover"]) + (["click"] if cand["kind"] == "click" or phone else [])
+        for how in ways:
+            point = page.evaluate("id => window.__tl.point(id)", cand["id"])
+            if not point:
+                return None
+            page.evaluate("() => window.__tl.start()")
+            act(how, point)
+            result = page.evaluate("([id, how, within]) => window.__tl.finish(id, how, within)", [cand["id"], how, within])
+            if result.get("opened"):
+                result["how"], result["label"] = how, cand["label"]
+                return result
+            if how == "hover":
+                page.mouse.move(rest["x"], rest["y"])
+                page.wait_for_timeout(150)
+        return None
+
+    def close(result, back_to):
+        menu_id = result.get("id")
+        if result["how"] == "hover":
+            page.mouse.move(back_to["x"], back_to["y"])
+            page.wait_for_timeout(MENU_WAIT)
+        elif not menu_id or page.evaluate("id => window.__tl.isOpen(id)", menu_id):
+            # clicked again (the site's own toggle); an already closed menu is not clicked, that would open it
+            point = page.evaluate("id => window.__tl.point(id)", menu_id or result["trigger"])
+            if point:
+                act("click", point)
+            if menu_id and page.evaluate("id => window.__tl.isOpen(id)", menu_id):
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(MENU_WAIT)
+        if menu_id and page.evaluate("id => window.__tl.isOpen(id)", menu_id):
+            page.evaluate("id => window.__tl.revert(id)", menu_id)
+            page.wait_for_timeout(150)
+
+    page.mouse.move(rest["x"], rest["y"])
+    for cand in page.evaluate("() => window.__tl.candidates(null)"):
+        if time.time() > deadline:
+            break
+        if cand["id"] in known:
+            entries.append({**known[cand["id"]], "at": width})
+            continue
+        try:
+            result = try_open(cand, None)
+            if not result:
+                if cand["kind"] == "click" and re.search(r"menu|nav|categor|shop", cand["label"], re.I):
+                    failed.append(cand["label"] or "menu")
+                continue
+            result["trigger"] = cand["id"]
+            entries.append({"id": cand["id"], "label": cand["label"], "how": result["how"], "css": result.get("css", False)})
+            if result.get("css"):
+                close(result, rest)
+                continue
+            records[result["id"]] = result
+            page.evaluate("id => window.__tl.save(id)", result["id"])
+            # menus inside the open menu (a phone menu's sections, a flyout)
+            parent_point = page.evaluate("id => window.__tl.point(id)", cand["id"]) or rest
+            for inner in page.evaluate("id => window.__tl.candidates(id)", result["id"]):
+                if time.time() > deadline or not page.evaluate("id => window.__tl.isOpen(id)", result["id"]):
+                    break
+                found = try_open(inner, result["id"])
+                if not found:
+                    continue
+                found["trigger"] = inner["id"]
+                if not found.get("css"):
+                    records[found["id"]] = found
+                    page.evaluate("id => window.__tl.save(id)", found["id"])
+                close(found, parent_point)
+            if page.evaluate("id => window.__tl.isOpen(id)", result["id"]):
+                page.evaluate("id => window.__tl.save(id)", result["id"])  # again, with the inner menus marked
+            close(result, rest)
+        except Exception as e:
+            logger.info(f"menu {cand.get('label')!r} at {width}px: {type(e).__name__}: {e}")
+    page.mouse.move(rest["x"], rest["y"])
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.wait_for_timeout(200)
+    for record in records.values():
+        record["at"] = width
+    for entry in entries:
+        entry["at"] = width
+    return {"records": records, "entries": entries, "failed": failed}
+
+
+def _copy_menus(page, url: str, width: int, phone: bool, widths: list) -> dict:
+    """Opens the page's menus at each of widths (the page's own width first, back to it at the
+    end). Returns {"records": {...}, "by_width": {width: {"entries", "failed"}}}, or None when
+    the page did not come back exactly as it was (it is then loaded again by the caller)."""
+    page.evaluate(EXPLORE_JS)
+    page.evaluate("p => window.__tl.prefix(p)", f"w{width}")
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.wait_for_timeout(200)
+    before = page.evaluate("() => window.__tl.fingerprint()")
+    records, by_width, known = {}, {}, {}
+    for at in widths:
+        if at != width:
+            page.set_viewport_size({"width": at, "height": VIEW_HEIGHT})
+            page.wait_for_timeout(800)
+        found = _open_menus(page, at, phone, time.time() + MENU_TIME, known)
+        records.update(found["records"])
+        known.update({entry["id"]: entry for entry in found["entries"]})
+        by_width[at] = {"entries": found["entries"], "failed": found["failed"]}
+    if widths != [width]:
+        page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+        page.wait_for_timeout(800)
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.wait_for_timeout(200)
+    after = page.evaluate("() => window.__tl.fingerprint()")
+    if not _same_arrangement(before, after):
+        logger.warning(f"{url} at {width}px: opening the menus changed the page, copied without them")
+        return None
+    return {"records": records, "by_width": by_width}
+
+
+def _with_menus(html: str, records: dict) -> str:
+    """The copy's page with its menus' records and the script that opens them."""
+    if not records:
+        return html
+    data = json.dumps(records, separators=(",", ":")).replace("</", "<\\/")
+    block = (f'<script type="application/json" data-tl-menus>{data}</script>\n'
+             f"<script data-tl-menu-runtime>{MENU_RUNTIME}</script>\n")
+    at = html.lower().rfind("</body>")
+    return html[:at] + block + html[at:] if at >= 0 else html + block
+
+
+def _rewrite_page(browser, url: str, mapping: dict, width: int = None, fingerprints: dict = None,
+                  files: Files = None, menus: dict = None, menu_widths: list = None) -> str:
     """Opens the page again (files now known) at one screen width and returns the static copy's
     HTML as the site arranged it for that width (and its arrangement's fingerprint in
-    fingerprints[width], when a dict is given)."""
+    fingerprints[width], when a dict is given). With menus (a dict), the page's menus are opened
+    and copied too (at menu_widths, default: this width), and what was found is put in
+    menus[width]."""
+    width = width or WIDTHS[0]
     context = _fresh_context(browser, width=width)
     try:
         page = context.new_page()
+        if files is not None:
+            page.on("response", _keeper(files))
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
         _settle(page)
         if fingerprints is not None:
             try:
-                fingerprints[width or WIDTHS[0]] = page.evaluate(FINGERPRINT_JS)
+                fingerprints[width] = page.evaluate(FINGERPRINT_JS)
             except Exception:
                 pass
+        found = None
+        if menus is not None:
+            try:
+                found = _copy_menus(page, url, width, width == PHONE_WIDTH, menu_widths or [width])
+            except Exception as e:
+                logger.warning(f"menus of {url} at {width}px: {type(e).__name__}: {e}")
+            if found is None:
+                page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
+                _settle(page)
+            menus[width] = found or {"records": {}, "by_width": {}, "skipped": True}
+            if files is not None:
+                mapping = {**mapping, **files.path_map()}  # images a menu loaded when it opened
         # Addresses are made relative to the copy's root (index.html sits there)
-        return page.evaluate(REWRITE_JS, mapping)
+        html = page.evaluate(REWRITE_JS, mapping)
+        return _with_menus(html, found["records"]) if found else html
     finally:
         context.close()
 
@@ -1276,7 +1737,76 @@ def _check_one(browser, port, live_url, file_name, width, live_shot, save):
     return result, copy_shot
 
 
-def _pixel_check(browser, pages: dict, folder: str, save_png: bool, sources: dict = None) -> tuple:
+def _menu_plan(menus: dict, per_width: bool) -> dict:
+    """Which menus the copy should open at each checked width: {width: {"entries", "failed",
+    "skipped"}}. One copy for all screens: the menus opened on the computer page at the nearest
+    width; one copy per width: those of that width's own page."""
+    plan = {}
+    for width in WIDTHS:
+        source = menus.get(width if per_width else WIDTHS[0]) or {}
+        by_width = source.get("by_width") or {}
+        nearest = min(by_width, key=lambda w: abs(w - width)) if by_width else None
+        found = by_width.get(nearest) or {}
+        plan[width] = {"entries": found.get("entries") or [], "failed": found.get("failed") or [],
+                       "skipped": bool(source.get("skipped"))}
+    return plan
+
+
+def _check_menus(browser, port: int, file_name: str, width: int, plan: dict) -> dict:
+    """Opens each menu found on the live site in the copy, the way the live site opened it:
+    {"found", "working", "not_working": [labels], "failed_live": [labels], "skipped"}."""
+    entries = plan.get("entries") or []
+    result = {"found": len(entries), "working": 0, "not_working": [], "failed_live": plan.get("failed") or [],
+              "skipped": plan.get("skipped", False)}
+    if not entries:
+        return result
+    phone = width == PHONE_WIDTH
+    context = _fresh_context(browser, allow_local_port=port, width=width)
+    try:
+        page = context.new_page()
+        if not phone:
+            page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+        page.goto(f"http://127.0.0.1:{port}/{file_name}", wait_until="load", timeout=LOAD_TIMEOUT)
+        _settle(page)
+        page.evaluate(EXPLORE_JS)
+        view = page.viewport_size or {"width": width, "height": VIEW_HEIGHT}
+        rest = {"x": view["width"] / 2, "y": view["height"] - 4}
+        for entry in entries:
+            opened = False
+            try:
+                page.mouse.move(rest["x"], rest["y"])
+                page.evaluate("() => window.scrollTo(0, 0)")
+                page.wait_for_timeout(150)
+                point = page.evaluate("id => window.__tl.point(id)", entry["id"])
+                if point:
+                    page.evaluate("() => window.__tl.start()")
+                    if entry["how"] == "hover" and not phone:
+                        page.mouse.move(point["x"], point["y"])
+                    elif phone:
+                        page.touchscreen.tap(point["x"], point["y"])
+                    else:
+                        page.mouse.click(point["x"], point["y"])
+                    page.wait_for_timeout(MENU_WAIT)
+                    opened = bool(page.evaluate("([id, how]) => window.__tl.finish(id, how, null)",
+                                                [entry["id"], entry["how"]]).get("opened"))
+                    page.keyboard.press("Escape")
+                    if entry["how"] == "click":
+                        page.wait_for_timeout(100)
+                    page.mouse.move(rest["x"], rest["y"])
+                    page.wait_for_timeout(MENU_WAIT)
+            except Exception as e:
+                logger.info(f"menu {entry.get('label')!r} in the copy at {width}px: {type(e).__name__}: {e}")
+            if opened:
+                result["working"] += 1
+            else:
+                result["not_working"].append(entry.get("label") or "menu")
+    finally:
+        context.close()
+    return result
+
+
+def _pixel_check(browser, pages: dict, folder: str, save_png: bool, sources: dict = None,
+                 menus: dict = None) -> tuple:
     """Returns (report, previews). Checks every page and width, fetches the files the copy
     could not load, and checks again (live pictures are taken once and kept)."""
     server = _serve(folder)
@@ -1304,6 +1834,12 @@ def _pixel_check(browser, pages: dict, folder: str, save_png: bool, sources: dic
                             result, copy_shot = _check_one(browser, port, live_url, file_name, width,
                                                            live[(name, width)], save)
                         result["fixed"] = fixes[:30]
+                        plan = (menus or {}).get(name, {}).get(width)
+                        if plan:
+                            try:
+                                result["menus"] = _check_menus(browser, port, file_name, width, plan)
+                            except Exception as e:
+                                logger.warning(f"menus of {file_name} at {width}px: {type(e).__name__}: {e}")
                         report[name][str(width)] = result
                     except Exception as e:
                         report[name][str(width)] = {"error": f"{type(e).__name__}: {e}"[:200]}
@@ -1342,6 +1878,16 @@ def report_text(report: dict) -> str:
                 lines.append("  - broken on the live site too (left as it is): " + f[:160])
             for f in r.get("fixed") or []:
                 lines.append("  - fixed: " + f)
+            m = r.get("menus")
+            if m:
+                if m.get("skipped"):
+                    lines.append("  - menus: not copied (opening them changed the live page)")
+                elif m["found"]:
+                    lines.append(f"  - menus: {m['found']} with sub-menus, "
+                                 + ("all open in the copy" if not m["not_working"] else
+                                    f"{m['working']} open in the copy; not opening: " + ", ".join(m["not_working"][:8])))
+                if m.get("failed_live"):
+                    lines.append("  - menus that did not open on the live site either: " + ", ".join(m["failed_live"][:8]))
             if not (r.get("problems") or r.get("missing_files") or r.get("outside_files")
                     or r.get("videos_not_playing") or r.get("different_areas")) and r["match"] >= 99.9:
                 lines.append("  - no differences")
@@ -1441,23 +1987,27 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
 
             names = {"home": "index.html", "product": "product.html", "collection": "collection.html"}
             variants, fingerprints = {}, {}
+            menus = {}  # the home page's menus, by the width of the page they were copied on
             for name, live in targets.items():
                 variants[name], fingerprints[name] = {}, {}
+                # menus: only the home page is used as a page of the store
+                extra = {"files": files, "menus": menus} if name == "home" else {}
                 for width in WIDTHS:
                     try:
-                        variants[name][width] = _rewrite_page(browser, live, mapping, width=width,
-                                                              fingerprints=fingerprints[name])
+                        variants[name][width] = _rewrite_page(
+                            browser, live, mapping, width=width, fingerprints=fingerprints[name],
+                            menu_widths=[width] + (MENU_NARROW if width == WIDTHS[0] else []), **extra)
                     except Exception as e:
                         logger.warning(f"{live} at {width}px: {e}")
                 # a site arranged by scripts per width: also the other common screen widths
                 if len(variants[name]) > 1 and _needs_variants(variants[name], fingerprints[name]):
                     for width in [w for w in VARIANT_WIDTHS if w not in variants[name]]:
                         try:
-                            variants[name][width] = _rewrite_page(browser, live, mapping, width=width)
+                            variants[name][width] = _rewrite_page(browser, live, mapping, width=width, **extra)
                         except Exception as e:
                             logger.warning(f"{live} at {width}px: {e}")
                 if WIDTHS[0] not in variants[name]:
-                    variants[name][WIDTHS[0]] = _rewrite_page(browser, live, mapping)
+                    variants[name][WIDTHS[0]] = _rewrite_page(browser, live, mapping, **extra)
 
             folder = keep_folder or tempfile.mkdtemp(prefix="capture-")
             os.makedirs(folder, exist_ok=True)  # a page with no saved files still writes its HTML here
@@ -1466,7 +2016,7 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "wb") as fh:
                     fh.write(entry["data"])
-            pages = {}
+            pages, kept_per_width = {}, {}
             for name, by_width in variants.items():
                 checked = {w: v for w, v in by_width.items() if w in WIDTHS}
                 multi = len(checked) > 1 and _needs_variants(checked, fingerprints.get(name))
@@ -1477,6 +2027,7 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
                     # better one is kept
                     pages[name], kept = _better_copy(browser, folder, targets[name], single, pages[name])
                     multi = kept == "per width"
+                kept_per_width[name] = multi
                 logger.info(f"{name}: {'one copy per width' if multi else 'one copy'} ({sorted(by_width)})")
                 with open(os.path.join(folder, names[name]), "w", encoding="utf-8") as fh:
                     fh.write(pages[name])
@@ -1485,7 +2036,8 @@ def capture_site(url: str, pixel_check: bool = True, keep_folder: str = None) ->
             if pixel_check:
                 report, previews = _pixel_check(browser, {n: (targets[n], names[n]) for n in pages}, folder,
                                                 save_png=bool(keep_folder),
-                                                sources={e["path"]: u for u, e in files.by_url.items()})
+                                                sources={e["path"]: u for u, e in files.by_url.items()},
+                                                menus={"home": _menu_plan(menus, kept_per_width.get("home"))})
             package_files = _folder_files(folder)
         finally:
             browser.close()

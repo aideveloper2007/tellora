@@ -15,6 +15,7 @@ require 'nokogiri'
 #   CustomDesign.read_style(dir, 'index.html')          # colours and fonts of a design
 #   CustomDesign.edit_text!(store, theme, 'replace Jerusalem with Hyderabad')
 #                                                       # text change typed in the builder chat, or nil
+#   CustomDesign.link_store_pages!(store, theme)       # a copied page's old links -> the store's pages
 #
 # Every page of the store looks like the uploaded design, not only the home page: at upload the
 # design's header (with any bar above it) and footer are kept, with its fonts and its CSS put
@@ -238,6 +239,59 @@ class CustomDesign
       { changed: true, reply: "#{what} (#{count} #{count == 1 ? 'place' : 'places'}). Type \"undo\" to take it back." }
     end
 
+    # ---- links of a copied page ("Move my store") --------------------------------------
+    #
+    # A copied page still links to the old site's addresses (/gifts/chocolates, /pages/about,
+    # /account/login), and the store has no page at most of them. Once the store's products and
+    # categories are imported, each link is pointed at the store page it means:
+    #   an imported category  ->  /t/<its permalink>      (/gifts/chocolates -> Chocolates)
+    #   an imported product   ->  /products/<its slug>
+    #   cart, account, sign-in, search, contact, policies  ->  the store's own page
+    #   anything else          ->  /products  (all products, never a 404)
+    # Links to other sites, to the home page and to the design's own files stay as they are.
+    # The old address is kept in data-tl-href, so running it again (after more products are
+    # imported) points the links again from the old addresses.
+    #
+    # Returns the number of links pointed at a store page, or nil when the store shows no
+    # copied or uploaded design.
+    def link_store_pages!(store, theme)
+      design = self.for(theme)
+      return nil unless design
+
+      dir = ROOT.join(Apartment::Tenant.current, design['version'])
+      pages = store_pages(store)
+      found = {}
+      count = 0
+      [HOME_FILE, HEADER_FILE, FOOTER_FILE].each do |name|
+        file = dir.join(name)
+        next unless file.file?
+
+        fragment = name != HOME_FILE
+        html = File.read(file, encoding: 'UTF-8')
+        doc = fragment ? Nokogiri::HTML5.fragment(html) : Nokogiri::HTML5(html)
+        changed = 0
+        doc.css('a[href], area[href]').each do |link|
+          old = link['data-tl-href'] || link['href']
+          target = found.key?(old) ? found[old] : (found[old] = store_page(old, pages, design['version']))
+          next if target.nil?
+
+          link['data-tl-href'] ||= link['href']
+          next if link['href'] == target
+
+          link['href'] = target
+          changed += 1
+        end
+        count += changed
+        File.write(file, doc.to_html) if changed.positive?
+      end
+      if count.positive?
+        forget_cached_page(store, design)
+        store.touch
+      end
+      Rails.logger.info "[CustomDesign] #{count} links of the copied page pointed at store pages"
+      count
+    end
+
     def content_type(path)
       {
         '.woff2' => 'font/woff2', '.woff' => 'font/woff', '.ttf' => 'font/ttf', '.otf' => 'font/otf',
@@ -247,6 +301,144 @@ class CustomDesign
     end
 
     private
+
+    # ---- links of a copied page: which store page an old address means ----------------
+
+    # Old addresses with a fixed meaning (Shopify, WooCommerce, Wix, Squarespace, Next.js shops)
+    ACCOUNT_PAGES = {
+      'account/login' => '/user/sign_in', 'account/signin' => '/user/sign_in', 'account/sign-in' => '/user/sign_in',
+      'login' => '/user/sign_in', 'signin' => '/user/sign_in', 'sign-in' => '/user/sign_in', 'log-in' => '/user/sign_in',
+      'account/register' => '/user/sign_up', 'account/signup' => '/user/sign_up', 'register' => '/user/sign_up',
+      'signup' => '/user/sign_up', 'sign-up' => '/user/sign_up', 'account/recover' => '/user/password/new',
+      'my-account' => '/account', 'account' => '/account', 'profile' => '/account',
+      'account/orders' => '/account/orders', 'orders' => '/account/orders', 'my-orders' => '/account/orders',
+      'account/addresses' => '/account/addresses', 'wishlist' => '/account/wishlist', 'favorites' => '/account/wishlist',
+      'favourites' => '/account/wishlist', 'cart' => '/cart', 'basket' => '/cart', 'bag' => '/cart',
+      'checkout' => '/cart', 'search' => '/search', 'contact' => '/contact', 'contact-us' => '/contact',
+      'pages/contact' => '/contact', 'pages/contact-us' => '/contact', 'track-order' => '/order_status',
+      'order-tracking' => '/order_status', 'track' => '/order_status', 'blog' => '/posts', 'blogs' => '/posts',
+      'products' => '/products', 'shop' => '/products', 'store' => '/products', 'shop-all' => '/products',
+      'all-products' => '/products', 'collections' => '/products', 'collections/all' => '/products',
+      'catalog' => '/products', 'categories' => '/products'
+    }.freeze
+    # Spree's policy pages: /policies/privacy_policy and the like
+    POLICY_PAGES = {
+      'privacy' => 'privacy_policy', 'terms' => 'terms_of_service', 'refund' => 'returns_policy',
+      'return' => 'returns_policy', 'shipping' => 'shipping_policy', 'delivery' => 'shipping_policy'
+    }.freeze
+    # Addresses that already are store pages, as Spree serves them
+    STORE_PATHS = %r{\A/(?:products|cart|search|contact|posts|order_status|account|user|checkout|orders|t|tx|
+                         wishlists|policies|pages|addresses|password|tellora|admin|rails|sitemap|robots\.txt)(?:/|\z)}x
+    # The first part of an address that says it is a category or a product
+    CATEGORY_WORDS = %w[collections collection category categories product-category c t departments].freeze
+    PRODUCT_WORDS = %w[products product p item items].freeze
+
+    # What the store has, read once: product slugs, category permalinks by their last part and
+    # by name, and the store's own pages
+    def store_pages(store)
+      products = store.products
+      products = products.where(status: 'active') if Spree::Product.column_names.include?('status')
+      taxons = {}
+      store.taxons.where.not(parent_id: nil).order(:depth, :lft).to_a.each do |taxon|
+        permalink = taxon.permalink.to_s
+        next if permalink.blank?
+
+        [permalink.split('/').last, taxon.name.to_s.parameterize].each do |key|
+          taxons[key] ||= permalink if key.present?
+        end
+      end
+      {
+        products: products.pluck(:slug).compact.to_set,
+        taxons: taxons,
+        permalinks: taxons.values.to_set,
+        pages: slugs(store, :pages),
+        posts: slugs(store, :posts)
+      }
+    end
+
+    # The store's own pages or blog posts by address name (none when this Spree has no such pages)
+    def slugs(store, kind)
+      store.respond_to?(kind) ? store.public_send(kind).pluck(:slug).compact.to_set : Set.new
+    rescue StandardError
+      Set.new
+    end
+
+    # The home page keeps the finished page in the cache (HomeController#custom_page, key
+    # custom-home/<tenant>/<version>/<currency> for a page without a product grid): dropped, so
+    # the changed links show at once
+    def forget_cached_page(store, design)
+      currencies = [store.default_currency, *store.supported_currencies.to_s.split(',')].map { |c| c.to_s.strip }
+      currencies.reject(&:blank?).uniq.each do |currency|
+        Rails.cache.delete(['custom-home', Apartment::Tenant.current, design['version'], currency].join('/'))
+      end
+    rescue StandardError => e
+      Rails.logger.warn "[CustomDesign] cached home page not dropped: #{e.class} - #{e.message}"
+    end
+
+    # The store page an old address means, or nil to leave the link as it is
+    def store_page(href, pages, version)
+      href = href.to_s.strip
+      return nil if href.empty? || href.start_with?('#', '?') || href.include?('{{')
+      return nil if href.match?(%r{\A([a-z][a-z0-9+.\-]*:|//)}i) # another site, mail, phone
+      return nil unless href.start_with?('/')
+
+      path = href.split(/[?#]/, 2).first.to_s
+      return nil if path == '/' || path.start_with?("#{FILES_PATH}/")
+      return nil if file_path(version, path.delete_prefix('/'))
+
+      parts = path.split('/').reject(&:empty?).map { |part| CGI.unescape(part).downcase }
+      return nil if parts.empty?
+
+      known = known_store_page(path, parts, pages)
+      return (known == path ? nil : known) if known
+
+      matched_page(parts, pages) || '/products'
+    end
+
+    # An address that is one of the store's own pages (kept), or has a fixed meaning
+    def known_store_page(path, parts, pages)
+      first = parts.first
+      case first
+      when 'products'
+        return path if parts.size == 1
+        return "/products/#{parts[1]}" if parts.size == 2 && pages[:products].include?(parts[1])
+      when 't'
+        return path if pages[:permalinks].include?(parts.drop(1).join('/'))
+      when 'policies'
+        word = POLICY_PAGES.keys.find { |key| parts[1].to_s.include?(key) }
+        return "/policies/#{POLICY_PAGES[word]}" if word
+      when 'pages'
+        return path if parts.size == 2 && pages[:pages].include?(parts[1])
+      when 'posts'
+        return path if parts.size == 1 || (parts.size == 2 && pages[:posts].include?(parts[1]))
+      end
+      fixed = ACCOUNT_PAGES[parts.join('/')]
+      return fixed if fixed
+      return path if path.match?(STORE_PATHS) && !%w[products t policies pages posts].include?(first)
+
+      nil
+    end
+
+    # An imported category or product named in the address, from its last part back
+    # (/gifts/chocolates -> Chocolates; /products/dark-bar -> that product)
+    def matched_page(parts, pages)
+      hint = if PRODUCT_WORDS.include?(parts.first) then :product
+             elsif CATEGORY_WORDS.include?(parts.first) then :category
+             end
+      words = parts.reject { |part| (PRODUCT_WORDS + CATEGORY_WORDS).include?(part) }
+      candidates = [words.join('-')] + words.reverse
+      candidates.uniq.each do |part|
+        [part, part.singularize, part.pluralize].map(&:parameterize).uniq.each do |key|
+          next if key.blank?
+
+          product = pages[:products].include?(key) ? "/products/#{key}" : nil
+          category = pages[:taxons][key] ? "/t/#{pages[:taxons][key]}" : nil
+          found = hint == :product ? (product || category) : (category || product)
+          return found if found
+        end
+      end
+      nil
+    end
 
     QUOTE = %q{["“”'‘’]}
     REPLACE_COMMAND = /\A\s*(?:please\s+)?(?:replace|change)\s+#{QUOTE}?(.+?)#{QUOTE}?\s+(?:with|to|by|into)\s+#{QUOTE}?(.*?)#{QUOTE}?\s*[.!]?\s*\z/im

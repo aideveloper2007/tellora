@@ -10,7 +10,8 @@
 #   theme    -> AI theme generated from the owner's description (GenAI Theme API)
 #   apply    -> theme saved in the store, images attached, set as the active theme
 #   products -> AI starter products (SampleProductsGenerator), or the moved store's own
-#               products (ProductImporter)
+#               products (ProductImporter); a copied page's links then open the store's own
+#               categories and products (CustomDesign.link_store_pages!)
 #   check    -> only for "Move my store": once the store is ready, the finished store is checked
 #               against the live site in the background (StoreCheckJob)
 #
@@ -214,8 +215,19 @@ class StoreProvisioner
       end
       # Now that the categories exist: header menu = Shop All + the store's categories
       StoreNavigation.set_up!(store: store, theme: store.themes.find_by(default: true))
+      link_copied_page(store) if @build.site_move?
     end
     @build.complete_step!('products')
+  end
+
+  # The copied page's links to the old site's addresses (/gifts/chocolates) -> the imported
+  # categories and products, or all products (see CustomDesign.link_store_pages!). Never stops
+  # the build: the links can be pointed again later.
+  def link_copied_page(store)
+    count = CustomDesign.link_store_pages!(store, store.themes.find_by(default: true))
+    log "Copied page: #{count.to_i} links pointed at store pages"
+  rescue StandardError => e
+    log "Copied page links not pointed at store pages: #{e.class} - #{e.message}"
   end
 
   # ---- after: check the finished store ("Move my store") ----------------------------
