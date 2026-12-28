@@ -696,6 +696,7 @@ FINGERPRINT_JS = r"""() => {
 
 MENU_WAIT = 450        # ms for a menu to open or close
 MENU_TIME = 45         # seconds for the menus of one screen width
+MENU_TRIES = 4         # loads of the page when pressing a button changed it (that button skipped next time)
 MENU_NARROW = [768, PHONE_WIDTH]  # also opened on the computer copy's page at these widths (one copy for all screens)
 
 EXPLORE_JS = r"""() => {
@@ -703,6 +704,9 @@ EXPLORE_JS = r"""() => {
   const MOVING = /slide|carousel|swiper|slick|splide|flickity|glide|marquee|ticker|countdown|timer|rotat|scroller/i;
   const SKIP = /search|cart|bag\b|basket|checkout|account|log-?in|sign.?in|sign.?up|register|wish|favou?rite|close|dismiss|currency|country|region|language|locale|\blang\b|newsletter|subscribe|cookie|consent|chat|whatsapp|instagram|facebook|twitter|tiktok|youtube|pinterest|linkedin|share|play|pause|mute|video|slide|next|prev|arrow|scroll|dot|pagination/i;
   const MENU = /menu|nav|burger|hamburger|toggle|drawer|dropdown|more|categor|shop|collection|product|expand|submenu|sub-menu|accordion|disclosure/i;
+  // language switches (a page in another language, Google Translate's widget): never pressed
+  const LANGS = /^(english|eng?|עברית|עב|he|heb|ivrit|español|espanol|es|français|francais|fr|deutsch|de|italiano|it|português|portugues|pt|русский|ru|українська|uk|العربية|عربي|ar|हिन्दी|हिंदी|hi|中文|简体中文|繁體中文|zh|日本語|ja|한국어|ko|polski|pl|nederlands|nl|türkçe|tr|ελληνικά|el|svenska|dansk|norsk|suomi|čeština|magyar|română|ไทย|tiếng việt|bahasa|فارسی|اردو)$/i;
+  const TRANSLATE = /translat|goog-te|gtranslate|weglot|lang-switch|language|locale|\blang\b|hreflang/i;
   const CLOSE = /close|dismiss|\u00d7|\u2715|\u2716|\u2573/i;
   const STORE = '[data-tl-menu-store]';
   let counter = 0, prefix = 'm';
@@ -753,6 +757,10 @@ EXPLORE_JS = r"""() => {
         if (!seen(el) || inMoving(el)) return;
         const name = named(el);
         const popup = el.hasAttribute('aria-haspopup') || el.hasAttribute('aria-expanded') || el.tagName === 'SUMMARY' || el.hasAttribute('aria-controls');
+        const words = (el.textContent || '').trim().replace(/\s+/g, ' ');
+        const marks = [typeof el.className === 'string' ? el.className : '', el.id, el.getAttribute('href'),
+                       el.getAttribute('onclick'), el.getAttribute('aria-label'), el.getAttribute('hreflang') !== null ? 'hreflang' : ''].join(' ');
+        if (LANGS.test(words) || TRANSLATE.test(marks) || /[?&](lang|locale|hl)=/i.test(el.getAttribute('href') || '')) return;
         if (CLOSE.test(name) || (SKIP.test(name) && !popup && !MENU.test(el.getAttribute('aria-label') || ''))) return;
         const href = el.getAttribute('href');
         const clickable = el.tagName !== 'A' || !href || /^(#|javascript:)/i.test(href);
@@ -844,6 +852,15 @@ EXPLORE_JS = r"""() => {
       o.attrs.forEach(([el, attr, old]) => { if (old === null) el.removeAttribute(attr); else el.setAttribute(attr, old); });
       o.nodes.forEach(n => n.remove());
       return true;
+    },
+    // the arrangement now, kept in the page; same(): the page is still arranged that way
+    mark() { window.__tlMark = this.fingerprint(); return true; },
+    same() {
+      const a = window.__tlMark, b = this.fingerprint();
+      if (!a || a.tags !== b.tags) return false;
+      let differing = Math.abs(a.styles.length - b.styles.length);
+      for (let i = 0; i < Math.min(a.styles.length, b.styles.length); i++) if (a.styles[i] !== b.styles[i]) differing++;
+      return differing / Math.max(a.styles.length, b.styles.length, 1) <= 0.01;
     },
     // the page's arrangement, to see that opening and closing the menus changed nothing
     fingerprint() {
@@ -982,10 +999,13 @@ def _same_arrangement(a: dict, b: dict) -> bool:
     return differing / longest <= 0.01
 
 
-def _open_menus(page, width: int, phone: bool, deadline: float, known: dict) -> dict:
+def _open_menus(page, width: int, phone: bool, deadline: float, known: dict, skip: list = ()) -> dict:
     """Opens the menus of the page at the current width; returns {"records": {id: record},
     "entries": [{id, label, how, css}], "failed": [labels]} (failed: marked as a menu but nothing opened).
-    known: menus already opened at another width of the same page (id -> entry), not opened again."""
+    known: menus already opened at another width of the same page (id -> entry), not opened again.
+    skip: buttons (by name) that changed the page before (a language switch), not pressed again.
+    When pressing a button changed the page and closing did not undo it, it stops there and
+    "changed" names that button."""
     view = page.viewport_size or {"width": width, "height": VIEW_HEIGHT}
     rest = {"x": view["width"] / 2, "y": view["height"] - 4}
     records, entries, failed = {}, [], []
@@ -1033,24 +1053,17 @@ def _open_menus(page, width: int, phone: bool, deadline: float, known: dict) -> 
             page.evaluate("id => window.__tl.revert(id)", menu_id)
             page.wait_for_timeout(150)
 
-    page.mouse.move(rest["x"], rest["y"])
-    for cand in page.evaluate("() => window.__tl.candidates(null)"):
-        if time.time() > deadline:
-            break
-        if cand["id"] in known:
-            entries.append({**known[cand["id"]], "at": width})
-            continue
-        try:
+    def explore(cand):
             result = try_open(cand, None)
             if not result:
                 if cand["kind"] == "click" and re.search(r"menu|nav|categor|shop", cand["label"], re.I):
                     failed.append(cand["label"] or "menu")
-                continue
+                return
             result["trigger"] = cand["id"]
             entries.append({"id": cand["id"], "label": cand["label"], "how": result["how"], "css": result.get("css", False)})
             if result.get("css"):
                 close(result, rest)
-                continue
+                return
             records[result["id"]] = result
             page.evaluate("id => window.__tl.save(id)", result["id"])
             # menus inside the open menu (a phone menu's sections, a flyout)
@@ -1069,8 +1082,29 @@ def _open_menus(page, width: int, phone: bool, deadline: float, known: dict) -> 
             if page.evaluate("id => window.__tl.isOpen(id)", result["id"]):
                 page.evaluate("id => window.__tl.save(id)", result["id"])  # again, with the inner menus marked
             close(result, rest)
+
+    page.mouse.move(rest["x"], rest["y"])
+    page.evaluate("() => window.__tl.mark()")
+    for number, cand in enumerate(page.evaluate("() => window.__tl.candidates(null)")):
+        if time.time() > deadline:
+            break
+        if cand["id"] in known:
+            entries.append({**known[cand["id"]], "at": width})
+            continue
+        key = cand["label"] or f"item {number + 1}"
+        if key in skip:
+            continue
+        try:
+            explore(cand)
         except Exception as e:
             logger.info(f"menu {cand.get('label')!r} at {width}px: {type(e).__name__}: {e}")
+        try:
+            changed = not page.evaluate("() => window.__tl.same()")
+        except Exception:
+            changed = True
+        if changed:
+            logger.info(f"pressing {key!r} at {width}px changed the page")
+            return {"records": records, "entries": entries, "failed": failed, "changed": key}
     page.mouse.move(rest["x"], rest["y"])
     page.evaluate("() => window.scrollTo(0, 0)")
     page.wait_for_timeout(200)
@@ -1081,10 +1115,11 @@ def _open_menus(page, width: int, phone: bool, deadline: float, known: dict) -> 
     return {"records": records, "entries": entries, "failed": failed}
 
 
-def _copy_menus(page, url: str, width: int, phone: bool, widths: list) -> dict:
+def _copy_menus(page, url: str, width: int, phone: bool, widths: list, skip: list = ()) -> dict:
     """Opens the page's menus at each of widths (the page's own width first, back to it at the
-    end). Returns {"records": {...}, "by_width": {width: {"entries", "failed"}}}, or None when
-    the page did not come back exactly as it was (it is then loaded again by the caller)."""
+    end). Returns {"records": {...}, "by_width": {width: {"entries", "failed"}}}; {"changed": name}
+    when pressing that button changed the page; None when the page did not come back exactly as
+    it was otherwise (in both cases the caller loads it again in a fresh browser)."""
     page.evaluate(EXPLORE_JS)
     page.evaluate("p => window.__tl.prefix(p)", f"w{width}")
     page.evaluate("() => window.scrollTo(0, 0)")
@@ -1095,7 +1130,9 @@ def _copy_menus(page, url: str, width: int, phone: bool, widths: list) -> dict:
         if at != width:
             page.set_viewport_size({"width": at, "height": VIEW_HEIGHT})
             page.wait_for_timeout(800)
-        found = _open_menus(page, at, phone, time.time() + MENU_TIME, known)
+        found = _open_menus(page, at, phone, time.time() + MENU_TIME, known, skip)
+        if found.get("changed"):
+            return {"changed": found["changed"]}
         records.update(found["records"])
         known.update({entry["id"]: entry for entry in found["entries"]})
         by_width[at] = {"entries": found["entries"], "failed": found["failed"]}
@@ -1144,13 +1181,31 @@ def _rewrite_page(browser, url: str, mapping: dict, width: int = None, fingerpri
                 pass
         found = None
         if menus is not None:
-            try:
-                found = _copy_menus(page, url, width, width == PHONE_WIDTH, menu_widths or [width])
-            except Exception as e:
-                logger.warning(f"menus of {url} at {width}px: {type(e).__name__}: {e}")
-            if found is None:
+            skip = []
+            for attempt in range(MENU_TRIES):
+                try:
+                    found = _copy_menus(page, url, width, width == PHONE_WIDTH, menu_widths or [width], skip)
+                except Exception as e:
+                    logger.warning(f"menus of {url} at {width}px: {type(e).__name__}: {e}")
+                    found = None
+                if found is not None and not found.get("changed"):
+                    break
+                # The page was changed (a language switch...): loaded again in a fresh browser, as
+                # a site may remember the choice (a cookie) and show it changed on reload too
+                context.close()
+                context = _fresh_context(browser, width=width)
+                page = context.new_page()
+                if files is not None:
+                    page.on("response", _keeper(files))
                 page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
                 _settle(page)
+                if found is None or attempt == MENU_TRIES - 1:
+                    found = None
+                    break
+                skip.append(found["changed"])
+                found = None
+            if found is not None and skip:
+                found["skipped_buttons"] = skip
             menus[width] = found or {"records": {}, "by_width": {}, "skipped": True}
             if files is not None:
                 mapping = {**mapping, **files.path_map()}  # images a menu loaded when it opened
