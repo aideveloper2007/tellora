@@ -4,6 +4,8 @@ module Platform
   # The Lovable-style builder, on the store's own address (/tellora/builder).
   # Owner only: chat on the left asks the AI for design changes, the live store
   # on the right reloads when a change is applied, and Publish makes the store public.
+  # The store's favicon follows its colours: drawn again after every design or colour change,
+  # and changed in the chat ("favicon letter T", "favicon colour black"), see StoreFavicon.
   class BuilderController < ActionController::Base
     layout false
 
@@ -74,6 +76,7 @@ module Platform
           return render(json: { error: 'Choose what to change.' }, status: :unprocessable_entity)
         end
 
+      StoreFavicon.later(store) # the favicon follows the new colours
       render json: { message: message, design: DesignEngine::StoreDesign.summary(theme) }
     rescue DesignEngine::StoreDesign::Refused => e
       render json: { error: e.message }, status: :unprocessable_entity
@@ -90,6 +93,7 @@ module Platform
       return render(json: { error: 'Your store has no design yet.' }, status: :conflict) unless theme.is_a?(Spree::Themes::GenAi)
 
       details = CustomDesign.install!(store, theme, params[:file])
+      StoreFavicon.later(store) # the favicon follows the design's colours
       message =
         if details[:products].to_i.positive?
           "Your design is live. Its product grid now shows your products (#{details[:products]} places)."
@@ -109,6 +113,11 @@ module Platform
       feedback = params[:feedback].to_s.strip
       return render(json: { error: 'Describe the change you want.' }, status: :unprocessable_entity) if feedback.length < 3
 
+      # The favicon: "favicon letter T", "favicon colour black", "undo favicon" (StoreFavicon)
+      if (favicon = favicon_edit(feedback))
+        return render json: { applied: favicon[:changed], message: favicon[:reply] }
+      end
+
       # An uploaded or copied design: "replace X with Y", "remove X", "undo" change its words
       # right away (CustomDesign.edit_text!)
       if (text_edit = custom_text_edit(feedback))
@@ -123,6 +132,7 @@ module Platform
       # colours and fonts of a store with a design of its own; for other stores colours,
       # fonts and mood go to the design AI as before.
       edit = page_edit(feedback)
+      StoreFavicon.later(Spree::Store.find(@build.store_id)) if edit && edit[:design] # colours changed in the chat
       if edit && edit[:kind] != 'design'
         design_request = edit[:design_request]
         unless design_request
@@ -309,6 +319,14 @@ module Platform
       result['theme_id'].presence or raise 'The design service did not return a theme id'
     end
 
+    # A favicon change typed in the chat ({ changed:, reply: }), or nil (not about the favicon)
+    def favicon_edit(feedback)
+      StoreFavicon.command(Spree::Store.find(@build.store_id), feedback[0, 500])
+    rescue StandardError => e
+      Rails.logger.error("[Builder] favicon change failed: #{e.class} - #{e.message}")
+      { changed: false, reply: 'The favicon could not be changed. Please try again.' }
+    end
+
     # A text change on a store showing an uploaded or copied design, or nil (not such a store,
     # or not a text change)
     def custom_text_edit(feedback)
@@ -338,6 +356,7 @@ module Platform
       store = Spree::Store.find(@build.store_id)
       ThemeApplier.new(store: store, store_name: @build.store_name, prompt: @build.prompt).apply!(theme_data)
       @build.update_columns(theme_api_id: theme_id)
+      StoreFavicon.later(store) # the favicon follows the new design's colours
     end
 
     def theme_service

@@ -12,6 +12,8 @@
 #   products -> AI starter products (SampleProductsGenerator), or the moved store's own
 #               products (ProductImporter); a copied page's links then open the store's own
 #               categories and products (CustomDesign.link_store_pages!)
+#   favicon  -> once the store is ready: its favicon, the store's first letter in its own button
+#               colours and heading font (StoreFavicon)
 #   check    -> only for "Move my store": once the store is ready, the finished store is checked
 #               against the live site in the background (StoreCheckJob)
 #
@@ -36,6 +38,7 @@ class StoreProvisioner
 
     @build.mark_done!
     log "Store #{@build.tenant_code} is ready"
+    queue_favicon
     queue_store_check
   rescue StandardError => e
     log "Failed at step '#{@build.current_step}': #{e.class} - #{e.message}"
@@ -228,6 +231,15 @@ class StoreProvisioner
     log "Copied page: #{count.to_i} links pointed at store pages"
   rescue StandardError => e
     log "Copied page links not pointed at store pages: #{e.class} - #{e.message}"
+  end
+
+  # ---- after: the store's favicon, from its colours (StoreFavicon) --------------------
+
+  # Once the store's pages are ready. Never stops the build.
+  def queue_favicon
+    StoreFavicon.later(Spree::Store.find_by(id: @build.store_id), wait: 30)
+  rescue StandardError => e
+    log "Favicon not queued: #{e.class} - #{e.message}"
   end
 
   # ---- after: check the finished store ("Move my store") ----------------------------

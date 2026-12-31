@@ -43,12 +43,12 @@
     .button:disabled { opacity: 0.5; cursor: not-allowed; }
 
     /* Workspace */
-    .workspace { flex: 1; display: grid; grid-template-columns: 24rem minmax(0, 1fr); min-height: 0; }
+    .workspace { flex: 1; display: grid; grid-template-columns: clamp(24rem, 27vw, 28rem) minmax(0, 1fr); min-height: 0; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; grid-template-rows: auto 70vh; } }
 
     /* Chat */
     .chat { display: flex; flex-direction: column; background: var(--paper); border-right: 1px solid var(--line); min-height: 0; }
-    .messages { flex: 1; overflow-y: auto; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+    .messages { flex: 1 1 auto; min-height: 9rem; overflow-y: auto; padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
     .msg { max-width: 92%; padding: 0.75rem 0.95rem; border-radius: 14px; line-height: 1.5; font-size: 0.95rem; }
     .msg-ai { background: var(--mist); align-self: flex-start; border-bottom-left-radius: 4px; }
     .msg-you { background: var(--ink); color: var(--paper); align-self: flex-end; border-bottom-right-radius: 4px; }
@@ -57,19 +57,20 @@
     .msg-working::before { content: ''; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 2px solid var(--ink); border-top-color: transparent; animation: spin 0.9s linear infinite; flex: none; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    .suggestions { display: flex; flex-wrap: wrap; gap: 0.45rem; padding: 0 1.25rem 0.75rem; }
-    .suggestions button { font: 500 0.8rem/1 var(--font-body); padding: 0.5rem 0.75rem; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+    .suggestions { flex: none; display: flex; flex-wrap: nowrap; gap: 0.45rem; padding: 0.1rem 1.25rem 0.6rem; overflow-x: auto; scrollbar-width: thin; }
+    .suggestions button { flex: none; white-space: nowrap; font: 500 0.8rem/1 var(--font-body); padding: 0.5rem 0.75rem; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
     .suggestions button:hover { border-color: var(--ink); }
 
-    .composer { border-top: 1px solid var(--line); padding: 0.85rem 1rem 1rem; }
-    .composer label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; }
+    .composer { flex: none; border-top: 1px solid var(--line); padding: 0.7rem 1rem 0.85rem; }
+    .composer label { display: block; font-weight: 600; font-size: 0.85rem; margin-bottom: 0.35rem; }
+    @media (max-height: 800px) { .composer label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
     .composer-box { display: flex; gap: 0.5rem; align-items: flex-end; border: 2px solid var(--ink); border-radius: 14px; padding: 0.35rem; }
     .composer-box:focus-within { border-color: var(--marigold); }
-    .composer textarea { flex: 1; border: 0; outline: none; resize: none; font: 400 0.95rem/1.45 var(--font-body); color: var(--ink); padding: 0.45rem 0.55rem; min-height: 2.8rem; max-height: 8rem; background: transparent; }
+    .composer textarea { flex: 1; min-width: 0; border: 0; outline: none; resize: none; font: 400 0.95rem/1.45 var(--font-body); color: var(--ink); padding: 0.45rem 0.55rem; min-height: 2.9rem; max-height: 8rem; background: transparent; }
 
     /* Design panel: the store's own design */
-    .styles { padding: 1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--line); }
-    .styles-label { margin: 0 0 0.55rem; font-weight: 600; font-size: 0.9rem; }
+    .styles { flex: none; max-height: 42vh; overflow-y: auto; padding: 0.8rem 1.25rem 0.8rem; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+    .styles-label { margin: 0 0 0.5rem; font-weight: 600; font-size: 0.9rem; }
     .design-card { display: flex; align-items: center; gap: 0.75rem; padding: 0.45rem; border: 2px solid var(--ink); border-radius: 10px; }
     .design-sample { flex: none; display: flex; align-items: flex-end; justify-content: space-between; width: 4.6rem; height: 3.2rem; padding: 0.35rem 0.45rem; border-radius: 6px; background: var(--d-bg); color: var(--d-ink); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }
     .design-sample .aa { font-family: var(--d-font); font-size: 1.5rem; line-height: 1; }
@@ -129,8 +130,8 @@
     @media (max-width: 760px) { .picker-grid { grid-template-columns: 1fr; } }
 
     /* Photos: the owner's own photos for each place on the home page */
-    .photos { margin-top: 0.75rem; border: 1px solid var(--line); border-radius: 10px; }
-    .photos summary { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem 0.75rem; font-weight: 600; font-size: 0.88rem; cursor: pointer; list-style: none; }
+    .photos { margin-top: 0.6rem; border: 1px solid var(--line); border-radius: 10px; }
+    .photos summary { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0.75rem; font-weight: 600; font-size: 0.88rem; cursor: pointer; list-style: none; }
     .photos summary::-webkit-details-marker { display: none; }
     .photos summary::after { content: '+'; font-size: 1.1rem; color: var(--muted); }
     .photos[open] summary::after { content: '–'; }
@@ -147,7 +148,7 @@
     .photo-actions button:disabled { opacity: 0.55; cursor: wait; }
     .photos-note { margin: 0; padding: 0 0.75rem 0.75rem; color: var(--muted); font-size: 0.74rem; }
 
-    .own-design { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; padding: 0.6rem 0.75rem; border: 1px dashed var(--line); border-radius: 10px; }
+    .own-design { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.6rem; padding: 0.5rem 0.75rem; border: 1px dashed var(--line); border-radius: 10px; }
     .own-design[data-active="true"] { border-style: solid; border-color: var(--ink); }
     .own-design-text { margin: 0; font-size: 0.82rem; line-height: 1.35; color: var(--muted); }
     .own-design-text strong { display: block; color: var(--ink); font-weight: 600; }
@@ -215,9 +216,9 @@
         </details>
 
         <div class="own-design" id="own-design" data-active="<%= @design_state == 'custom' %>">
-          <p class="own-design-text">
+          <p class="own-design-text" title="Upload your designer's HTML: a .zip of the site folder, or one .html file (up to 60 MB).">
             <strong>Have your own design?</strong>
-            Upload your designer's HTML: a .zip of the site folder, or one .html file (up to 60 MB).
+            A .zip or .html file.
           </p>
           <button type="button" class="own-design-button" id="own-design-button"><%= @design_state == 'custom' ? 'Upload new version' : 'Upload HTML' %></button>
           <input type="file" id="own-design-file" accept=".zip,.html,.htm,application/zip,text/html" hidden>
@@ -235,12 +236,13 @@
         <button type="button">Add a slider at the top</button>
         <button type="button">Add a countdown offer for Diwali</button>
         <button type="button">Darker, more premium colours</button>
+        <button type="button">Make my favicon from my colours</button>
       </div>
 
       <form class="composer" id="composer">
         <label for="feedback">What should change?</label>
         <div class="composer-box">
-          <textarea id="feedback" name="feedback" rows="2" maxlength="500" placeholder="Add our categories after the products, and make the buttons green"></textarea>
+          <textarea id="feedback" name="feedback" rows="2" maxlength="500" placeholder="For example: add an FAQ section"></textarea>
           <button type="submit" class="button" id="send">Apply</button>
         </div>
       </form>
