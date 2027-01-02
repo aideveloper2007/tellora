@@ -201,12 +201,21 @@ REWRITE_JS = """(map) => {
   // One-time animations (a section fading or sliding in when scrolled into view) are run to
   // their end and their end state is written onto the element, so the copy shows the section
   // as visitors see it, not half-way or still hidden (the copy has no scripts to run them)
-  document.getAnimations().forEach(a => {
+  // A CSS animation would play again when the copy opens (a theme's fade-in stays on the
+  // element's class), so it is switched off on the element, which keeps its end state.
+  const all = document.getAnimations();
+  const moving = new Set(all.filter(a => { try { return a.effect && a.effect.getComputedTiming().iterations === Infinity; } catch (e) { return false; } })
+                            .map(a => a.effect && a.effect.target));
+  all.forEach(a => {
     try {
       const endless = a.effect && a.effect.getComputedTiming().iterations === Infinity;
       if (endless) return;
       if (a.playState !== 'finished') a.finish();
-      if (a.effect && a.effect.target && a.commitStyles) { a.commitStyles(); a.cancel(); }
+      const target = a.effect && a.effect.target;
+      if (target && a.commitStyles) { a.commitStyles(); a.cancel(); }
+      if (target && target.style && !a.effect.pseudoElement && a instanceof CSSAnimation && !moving.has(target)) {
+        target.style.setProperty('animation', 'none', 'important');
+      }
     } catch (e) {}
   });
   // A copied file -> its copy; any other file -> its full address, so it means the same
@@ -665,7 +674,7 @@ FINGERPRINT_JS = r"""() => {
   const inMoving = el => {
     const path = [];
     let found = false;
-    for (let e = el; e && e !== document.body; e = e.parentElement) {
+    for (let e = el; e && e !== document.body && !(e.classList && e.classList.contains('tl-w')); e = e.parentElement) {
       if (seen.has(e)) { found = seen.get(e); break; }
       path.push(e);
       const name = e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + (e.id || '');
@@ -678,6 +687,148 @@ FINGERPRINT_JS = r"""() => {
   const els = [...document.body.querySelectorAll('*')].filter(e => !skip.has(e.tagName) && !inMoving(e));
   return { tags: els.length, styles: els.map(e => e.getAttribute('style') || '').filter(Boolean) };
 }"""
+
+
+# ---- sizes a site's script sets for the screen width ------------------------------------
+#
+# Some parts get their size from the site's script, for the screen it is opened on: an
+# Instagram feed makes its photo tiles square (height = width), a theme makes the boxes of a row
+# equally tall. The copy has no scripts, so it would keep the sizes of the width it was copied
+# at on every screen. So the live page is resized through the common screen widths and the
+# sizes its script writes (inline height / min-height / max-height) are recorded:
+#   the same shape at every width (height = width x a fixed ratio)  -> aspect-ratio in the copy
+#   other changes (equal-height boxes...)   -> the live size of each width, by media query
+# The page must come back to exactly its sizes at its own width; if it does not, nothing is changed.
+
+SIZE_WAIT = 1000       # ms for a site's script to set its sizes after a resize
+SIZE_MAX = 3000        # sized parts followed at most
+
+SIZES_JS = r"""(mode) => {
+  const STORE = '[data-tl-menu-store]';
+  const PROPS = ['height', 'min-height', 'max-height'];
+  const px = v => /^-?[\d.]+px$/.test((v || '').trim()) ? parseFloat(v) : null;
+  if (mode === 'mark') {
+    let n = 0;
+    for (const el of document.querySelectorAll('body [style]')) {
+      if (n >= SIZE_MAX || el.closest(STORE)) continue;
+      if (PROPS.some(p => px(el.style.getPropertyValue(p)) !== null)) el.setAttribute('data-tl-h', String(++n));
+    }
+    return n;
+  }
+  if (mode === 'clear') { document.querySelectorAll('[data-tl-h]').forEach(el => el.removeAttribute('data-tl-h')); return true; }
+  const out = {};
+  document.querySelectorAll('[data-tl-h]').forEach(el => {
+    if (el.closest(STORE)) return;
+    const v = {};
+    PROPS.forEach(p => { v[p] = px(el.style.getPropertyValue(p)); });
+    out[el.getAttribute('data-tl-h')] = { v, w: el.getBoundingClientRect().width };
+  });
+  return out;
+}""".replace("SIZE_MAX", str(SIZE_MAX))
+
+KEEP_SHAPE_JS = r"""(plan) => {
+  Object.entries(plan.ratio).forEach(([id, wh]) => {
+    const el = document.querySelector('[data-tl-h="' + id + '"]');
+    if (!el) return;
+    el.style.removeProperty('height');
+    el.style.setProperty('aspect-ratio', wh[0] + ' / ' + wh[1]);
+  });
+  document.querySelectorAll('[data-tl-h]').forEach(el => { if (!plan.keep.includes(el.getAttribute('data-tl-h'))) el.removeAttribute('data-tl-h'); });
+  return true;
+}"""
+
+
+def _script_sizes(page, width: int) -> str:
+    """Follows the sizes the page's script sets at each screen width (see above). Sizes with a
+    fixed shape get aspect-ratio in the page; returns the CSS with each width's sizes for the
+    others ("" when there are none, or the page did not come back as it was)."""
+    if not page.evaluate(SIZES_JS, "mark"):
+        return ""
+    seen = {width: page.evaluate(SIZES_JS, "read")}
+    for other in [w for w in VARIANT_WIDTHS if w != width]:
+        page.set_viewport_size({"width": other, "height": VIEW_HEIGHT})
+        page.wait_for_timeout(SIZE_WAIT)
+        seen[other] = page.evaluate(SIZES_JS, "read")
+    page.set_viewport_size({"width": width, "height": VIEW_HEIGHT})
+    page.wait_for_timeout(SIZE_WAIT + 300)
+    page.evaluate("() => window.scrollTo(0, 0)")
+    back = page.evaluate(SIZES_JS, "read")
+    base = seen[width]
+
+    def same(a, b):
+        return a is not None and b is not None and all(
+            (a["v"][p] is None and b["v"][p] is None) or (a["v"][p] is not None and b["v"][p] is not None and abs(a["v"][p] - b["v"][p]) < 1)
+            for p in a["v"])
+    if sum(1 for k in base if same(base[k], back.get(k))) < 0.98 * len(base):
+        logger.warning(f"sizes at {width}px did not come back after resizing, left as they are")
+        page.evaluate(SIZES_JS, "clear")
+        return ""
+
+    ratio, by_width = {}, {w: [] for w in seen}
+    for key, first in base.items():
+        for prop, value in first["v"].items():
+            if value is None:
+                continue
+            series = {w: seen[w].get(key) for w in seen}
+            if any(x is None or x["v"][prop] is None for x in series.values()):
+                continue  # gone or no longer sized by the script at some width: left as it is
+            values = {w: x["v"][prop] for w, x in series.items()}
+            if max(values.values()) - min(values.values()) < 1:
+                continue  # the same at every width
+            widths_seen = [x["w"] for x in series.values()]
+            if prop == "height" and min(widths_seen) > 0 and max(widths_seen) - min(widths_seen) > 5:
+                shapes = [values[w] / series[w]["w"] for w in values]
+                if max(shapes) - min(shapes) <= 0.01 * max(shapes):
+                    ratio[key] = [round(first["w"], 2), round(value, 2)]
+                    continue
+            for w, v in values.items():
+                by_width[w].append((key, prop, v))
+    keep = sorted({key for rules in by_width.values() for key, _, _ in rules})
+    page.evaluate(KEEP_SHAPE_JS, {"ratio": ratio, "keep": keep})
+    if not keep:
+        css = ""
+    else:
+        conditions = _width_conditions(list(seen))
+        blocks = []
+        for w, rules in sorted(by_width.items(), reverse=True):
+            body = "".join(f'[data-tl-h="{key}"]{{{prop}:{v:.2f}px!important}}' for key, prop, v in rules)
+            if body:
+                blocks.append(f"@media {conditions[w]}{{{body}}}" if conditions[w] else body)
+        css = "\n".join(blocks)
+    logger.info(f"sizes set by the site's script: {len(ratio)} kept in shape, {len(keep)} per width")
+    return css
+
+
+# ---- sliders: on their first slide ---------------------------------------------------------
+#
+# A slider moves on by itself, so the copy would show whichever slide was up when it was copied.
+# Visitors first see the first slide: the common slider scripts are asked to show it and stop.
+
+FIRST_SLIDE_JS = r"""() => {
+  let n = 0;
+  const $ = window.jQuery;
+  const each = (selector, fn) => { try { document.querySelectorAll(selector).forEach(el => { try { if (fn(el)) n++; } catch (e) {} }); } catch (e) {} };
+  // Slider Revolution
+  if ($ && $.fn && $.fn.revshowslide) each('rs-module, .rev_slider', el => { const s = $(el); s.revpause(); s.revshowslide(1); return true; });
+  // Swiper
+  each('.swiper, .swiper-container', el => { const s = el.swiper; if (!s) return false; if (s.autoplay && s.autoplay.stop) s.autoplay.stop(); if (s.slideToLoop) s.slideToLoop(0, 0); else s.slideTo(0, 0); return true; });
+  // Slick, Owl Carousel (jQuery)
+  if ($ && $.fn && $.fn.slick) each('.slick-initialized', el => { $(el).slick('slickPause'); $(el).slick('slickGoTo', 0, true); return true; });
+  if ($ && $.fn && $.fn.owlCarousel) each('.owl-carousel.owl-loaded', el => { $(el).trigger('stop.owl.autoplay'); $(el).trigger('to.owl.carousel', [0, 0]); return true; });
+  // Flickity
+  if (window.Flickity && window.Flickity.data) each('.flickity-enabled', el => { const f = window.Flickity.data(el); if (!f) return false; f.stopPlayer && f.stopPlayer(); f.select(0, false, true); return true; });
+  return n;
+}"""
+
+
+def _first_slides(page) -> int:
+    try:
+        count = page.evaluate(FIRST_SLIDE_JS)
+    except Exception:
+        return 0
+    if count:
+        page.wait_for_timeout(2000)  # the slide change animates
+    return count
 
 
 # ---- menus that open (sub-menus, the phone menu) ---------------------------------------
@@ -714,7 +865,9 @@ EXPLORE_JS = r"""() => {
   const tag = (el, name) => { if (!el.hasAttribute(name)) el.setAttribute(name, prefix + '-' + (++counter)); return el.getAttribute(name); };
   const named = el => [el.getAttribute('aria-label'), typeof el.className === 'string' ? el.className : '', el.id,
                        el.getAttribute('href'), (el.textContent || '').trim().slice(0, 40)].join(' ');
-  const inMoving = el => { for (let e = el; e && e !== document.body; e = e.parentElement) {
+  // up to the body, or to the wrapper standing for it in a copy made per width (it carries the
+  // body's classes, such as a theme's "template-slider", which say nothing about the element)
+  const inMoving = el => { for (let e = el; e && e !== document.body && !(e.classList && e.classList.contains('tl-w')); e = e.parentElement) {
     const n = e.tagName + ' ' + (typeof e.className === 'string' ? e.className : '') + ' ' + (e.id || '');
     if (MOVING.test(n)) return true; } return false; };
   // seen by the visitor: has a size, is not hidden or see-through, is on the screen and not covered
@@ -1209,8 +1362,21 @@ def _rewrite_page(browser, url: str, mapping: dict, width: int = None, fingerpri
             menus[width] = found or {"records": {}, "by_width": {}, "skipped": True}
             if files is not None:
                 mapping = {**mapping, **files.path_map()}  # images a menu loaded when it opened
+        sizes = ""
+        if menus is not None and width == WIDTHS[0]:
+            # the copy made at this width is the one every screen gets (unless copied per width)
+            try:
+                sizes = _script_sizes(page, width)
+            except Exception as e:
+                logger.warning(f"sizes of {url}: {type(e).__name__}: {e}")
+                page.evaluate(SIZES_JS, "clear")
+        _first_slides(page)
         # Addresses are made relative to the copy's root (index.html sits there)
         html = page.evaluate(REWRITE_JS, mapping)
+        if sizes:
+            at = html.lower().find("</head>")
+            block = f'<style data-tl-sizes>{sizes}</style>'
+            html = html[:at] + block + html[at:] if at >= 0 else block + html
         return _with_menus(html, found["records"]) if found else html
     finally:
         context.close()
@@ -1272,7 +1438,14 @@ def _split_selectors(head: str) -> list:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _scope_selector(sel: str, scope: str) -> str:
+FIRST_COMPOUND = re.compile(r"(?:\.[\w-]+|\[[^\]]+\]|:{1,2}[\w-]+(?:\([^)]*\))?)+(?=[\s>+~]|$)")
+
+
+def _scope_selector(sel: str, scope: str, own: set = None) -> str:
+    """sel under scope (the wrapper that stands for the page's body). own: the classes the
+    wrapper carries (the page's html and body classes). A rule that tests one of them without
+    naming body (".layout-full-width #Wrapper", ".button-custom .button") also matches on the
+    wrapper itself, as it matched on the body."""
     rest, root = sel, False
     while True:
         m = re.match(r"(?::root|html|body)(?![\w-])", rest, re.I)
@@ -1281,17 +1454,25 @@ def _scope_selector(sel: str, scope: str) -> str:
         rest, root = rest[m.end():], True
         if re.match(r"\s+(?::root|html|body)(?![\w-])", rest, re.I):
             rest = rest.lstrip()
-    return scope + rest if root else f"{scope} {sel}"
+    if root:
+        return scope + rest
+    if own:
+        m = FIRST_COMPOUND.match(sel)
+        classes = re.findall(r"\.([\w-]+)", re.sub(r"\([^)]*\)", "", m.group(0))) if m else []
+        if classes and all(c in own for c in classes):
+            return f"{scope}{sel},{scope} {sel}"
+    return f"{scope} {sel}"
 
 
 ROOT_ONLY = re.compile(r"^(?::root|html)(?![\w-])", re.I)
 
 
-def _scope_css(css: str, scope: str, roots: list = None):
+def _scope_css(css: str, scope: str, roots: list = None, own: set = None):
     """(the @import lines, the rules put under scope: body becomes scope itself). Rules for the
     page root (html, :root) stay on the root, where rem sizes are measured from (a theme's
     html{font-size:62.5%} sizes all its text): they are added to roots (with their @media) when
-    a list is given, so the caller can show them only for that arrangement's screens."""
+    a list is given, so the caller can show them only for that arrangement's screens.
+    own: the classes the scope element carries (see _scope_selector)."""
     imports = []
 
     def block(text, media=()):
@@ -1325,7 +1506,7 @@ def _scope_css(css: str, scope: str, roots: list = None):
                         rule = wrapper + "{" + rule + "}"
                     roots.append(rule)
                     selectors = [x for x in selectors if x not in on_root]
-                sels = [_scope_selector(x, scope) for x in selectors]
+                sels = [_scope_selector(x, scope, own) for x in selectors]
                 if sels:
                     out.append(",".join(sels) + "{" + inner + "}")
             i = close + 1
@@ -1371,6 +1552,24 @@ def _needs_variants(variants: dict, fingerprints: dict = None) -> bool:
     return False
 
 
+def _width_conditions(widths: list) -> dict:
+    """Which screens get which captured width: {width: media condition}, the nearest captured
+    width (phones by their screen)."""
+    widths = sorted(widths, reverse=True)
+    conditions = {}
+    for i, width in enumerate(widths):
+        upper = (widths[i - 1] + width) / 2 if i > 0 else None
+        lower = (width + widths[i + 1]) / 2 if i + 1 < len(widths) else None
+        cond = " and ".join(filter(None, [f"(min-width:{lower}px)" if lower else "",
+                                          f"(max-width:{upper - 0.02:.2f}px)" if upper else ""]))
+        if PHONE_WIDTH in widths and width != PHONE_WIDTH:
+            cond = f"{cond or '(min-width:0px)'} and (min-device-width:580px)"
+        elif width == PHONE_WIDTH and cond:
+            cond = f"{cond}, (max-device-width:579.98px)"
+        conditions[width] = cond
+    return conditions
+
+
 def _combine_variants(variants: dict, folder: str) -> str:
     """One page holding every width's arrangement (see above). Linked stylesheets of the copy get
     a scoped twin per width next to them (<file>.tlw<width>.css)."""
@@ -1384,25 +1583,17 @@ def _combine_variants(variants: dict, folder: str) -> str:
 
     imports, head_css, external = [], [], []
 
-    # which arrangement each screen gets: the nearest captured width (phones by their screen)
-    conditions = {}
-    for i, width in enumerate(widths):
-        upper = (widths[i - 1] + width) / 2 if i > 0 else None
-        lower = (width + widths[i + 1]) / 2 if i + 1 < len(widths) else None
-        cond = " and ".join(filter(None, [f"(min-width:{lower}px)" if lower else "",
-                                          f"(max-width:{upper - 0.02:.2f}px)" if upper else ""]))
-        if PHONE_WIDTH in widths and width != PHONE_WIDTH:
-            cond = f"{cond or '(min-width:0px)'} and (min-device-width:580px)"
-        elif width == PHONE_WIDTH and cond:
-            cond = f"{cond}, (max-device-width:579.98px)"
-        conditions[width] = cond
+    conditions = _width_conditions(widths)
     roots = {width: [] for width in widths}
+    # the classes each wrapper carries: the page's html and body classes of that width
+    own = {width: set(" ".join(filter(None, [_attr(parts[width]["html"], "class"), _attr(parts[width]["body_attrs"], "class")])).split())
+           for width in widths}
 
     def scoped_node(node, width):
         scope = f".tl-w-{width}"
         if node.lower().startswith("<style"):
             open_tag = node[:node.index(">") + 1]
-            found, body = _scope_css(node[len(open_tag):-len("</style>")], scope, roots[width])
+            found, body = _scope_css(node[len(open_tag):-len("</style>")], scope, roots[width], own[width])
             imports.extend(found)
             return f"{open_tag}{body}</style>"
         href = _attr(node, "href") or ""
@@ -1418,7 +1609,7 @@ def _combine_variants(variants: dict, folder: str) -> str:
         if not os.path.exists(twin_file):
             twin_roots = []
             with open(source, encoding="utf-8", errors="replace") as fh:
-                found, body = _scope_css(fh.read(), scope, twin_roots)
+                found, body = _scope_css(fh.read(), scope, twin_roots, own[width])
             cond = conditions.get(width)
             root_css = "\n".join(twin_roots)
             if root_css and cond:
@@ -1525,6 +1716,7 @@ def _shot(browser, url: str, width: int, port=None, watch: bool = False) -> dict
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT)
         _settle(page)
         videos = page.evaluate(VIDEOS_JS)
+        _first_slides(page)  # sliders on their first slide, as the copy shows them
         page.add_style_tag(content=FREEZE_CSS)
         page.evaluate(FREEZE_JS)
         page.wait_for_timeout(500)
